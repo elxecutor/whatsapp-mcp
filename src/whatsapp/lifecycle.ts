@@ -1,0 +1,311 @@
+import {
+  type AuthenticationState,
+  DisconnectReason,
+  initAuthCreds,
+  makeCacheableSignalKeyStore,
+} from "@whiskeysockets/baileys";
+import { AppError, ERROR_CODES } from "../core/errors";
+import type { Logger } from "../core/logger";
+import type { ConnectionState, WhatsAppRepository } from "../storage/repository";
+import { baileysSocketFactory, type SocketAdapter, type SocketFactory } from "./adapter";
+import { createAuthState, persistAuthCreds } from "./auth-state";
+import { EventIngestion } from "./ingestion";
+import { ConnectionLock } from "./lock";
+
+export interface LifecycleOptions {
+  readonly accountId: string;
+  readonly lockPath: string;
+  readonly repository: WhatsAppRepository;
+  readonly logger: Logger;
+  readonly socketFactory?: SocketFactory;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly random?: () => number;
+  readonly maxReconnectAttempts?: number;
+  readonly baseReconnectDelayMs?: number;
+  readonly maxReconnectDelayMs?: number;
+  readonly onQr?: (qr: string) => void;
+}
+
+export interface ConnectionSnapshot {
+  readonly state: ConnectionState;
+  readonly reconnectAttempt: number;
+  readonly nextReconnectAt?: string;
+  readonly lastDisconnectCode?: number;
+  readonly syncCoverage: Array<Record<string, unknown>>;
+}
+
+const TERMINAL_DISCONNECTS = new Set<number>([
+  DisconnectReason.loggedOut,
+  DisconnectReason.badSession,
+  DisconnectReason.forbidden,
+  DisconnectReason.multideviceMismatch,
+]);
+
+function statusCode(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  if ("output" in error) {
+    const output = (error as { output?: { statusCode?: unknown } }).output;
+    if (typeof output?.statusCode === "number") return output.statusCode;
+  }
+  if ("statusCode" in error && typeof (error as { statusCode?: unknown }).statusCode === "number") {
+    return (error as { statusCode: number }).statusCode;
+  }
+  return undefined;
+}
+
+function waitFor(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Single-account lifecycle owner. No network access occurs until start(). */
+export class WhatsAppLifecycle {
+  readonly #options: LifecycleOptions;
+  readonly #lock: ConnectionLock;
+  readonly #ingestion: EventIngestion;
+  readonly #socketFactory: SocketFactory;
+  readonly #sleep: (ms: number) => Promise<void>;
+  readonly #random: () => number;
+  readonly #maxAttempts: number;
+  readonly #baseDelay: number;
+  readonly #maxDelay: number;
+  #socket: SocketAdapter | undefined;
+  #auth: AuthenticationState | undefined;
+  #started = false;
+  #stopping = false;
+  #reconnectAttempt = 0;
+  #nextReconnectAt: string | undefined;
+  #lastDisconnectCode: number | undefined;
+  #reconnectTask: Promise<void> | undefined;
+
+  constructor(options: LifecycleOptions) {
+    this.#options = options;
+    this.#lock = new ConnectionLock(options.lockPath, options.accountId);
+    this.#ingestion = new EventIngestion(options.repository, options.logger);
+    this.#socketFactory = options.socketFactory ?? baileysSocketFactory;
+    this.#sleep = options.sleep ?? waitFor;
+    this.#random = options.random ?? Math.random;
+    this.#maxAttempts = options.maxReconnectAttempts ?? 8;
+    this.#baseDelay = options.baseReconnectDelayMs ?? 1_000;
+    this.#maxDelay = options.maxReconnectDelayMs ?? 60_000;
+  }
+
+  async start(link = false): Promise<void> {
+    if (this.#started) return;
+    await this.#lock.acquire();
+    this.#started = true;
+    this.#stopping = false;
+    try {
+      if (link) {
+        const existingCreds = this.#options.repository.loadCreds();
+        if (existingCreds?.me || existingCreds?.registered) {
+          throw new AppError(
+            ERROR_CODES.CONFLICT,
+            "A linked account already exists; unlink explicitly before linking a different account",
+          );
+        }
+        if (existingCreds) {
+          // An interrupted first-time QR flow may have already persisted
+          // ephemeral pairing keys. Resume those rather than wiping them.
+          this.#auth = createAuthState(this.#options.repository).state;
+        } else {
+          this.#options.repository.clearSignalKeys();
+          const creds = initAuthCreds();
+          this.#options.repository.saveCreds(creds);
+          this.#auth = createAuthState(this.#options.repository).state;
+        }
+      } else {
+        this.#auth = createAuthState(this.#options.repository).state;
+      }
+      this.#options.repository.setConnectionState("connecting");
+      this.#createSocket();
+    } catch (error) {
+      await this.#lock.release();
+      this.#started = false;
+      throw error;
+    }
+  }
+
+  private freshAuthState(): AuthenticationState {
+    const creds = this.#options.repository.loadCreds();
+    if (!creds) {
+      throw new Error("Link mode must provide initialized Baileys credentials");
+    }
+    return createAuthState(this.#options.repository).state;
+  }
+
+  #createSocket(): void {
+    if (this.#stopping) return;
+    let auth: AuthenticationState;
+    try {
+      auth = this.#auth ?? this.freshAuthState();
+    } catch (error) {
+      this.#options.repository.setConnectionState("error");
+      this.#options.logger.error("unable to load authentication state", { error });
+      return;
+    }
+    // Cache only the signal-key access layer. Credentials object remains the
+    // persistent source, and is saved on each creds.update event.
+    const cachedAuth: AuthenticationState = {
+      creds: auth.creds,
+      keys: makeCacheableSignalKeyStore(auth.keys, undefined),
+    };
+    this.#auth = auth;
+    const socket = this.#socketFactory(cachedAuth);
+    this.#socket = socket;
+    this.#bindEvents(socket);
+  }
+
+  #bindEvents(socket: SocketAdapter): void {
+    socket.ev.on("connection.update", (value) => this.#onConnectionUpdate(value));
+    socket.ev.on("creds.update", () => {
+      if (this.#auth) persistAuthCreds(this.#options.repository, this.#auth.creds);
+    });
+    socket.ev.on("messaging-history.set", (data) => this.#ingestion.history(data));
+    socket.ev.on("messaging-history.status", (data) => this.#ingestion.historyStatus(data));
+    socket.ev.on("chats.upsert", (data) => this.#ingestion.chatsUpsert(data));
+    socket.ev.on("chats.update", (data) => this.#ingestion.chatsUpdate(data));
+    socket.ev.on("chats.delete", (data) => this.#ingestion.chatsDelete(data));
+    socket.ev.on("contacts.upsert", (data) => this.#ingestion.contactsUpsert(data));
+    socket.ev.on("contacts.update", (data) => this.#ingestion.contactsUpdate(data));
+    socket.ev.on("messages.upsert", (data) => this.#ingestion.messagesUpsert(data));
+    socket.ev.on("messages.update", (data) => this.#ingestion.messagesUpdate(data));
+    socket.ev.on("messages.delete", (data) => this.#ingestion.messagesDelete(data));
+    socket.ev.on("message-receipt.update", (data) => this.#ingestion.receipts(data));
+  }
+
+  #onConnectionUpdate(update: Record<string, unknown>): void {
+    const state = this.#options.repository;
+    if (typeof update.qr === "string") {
+      state.setConnectionState("qr");
+      this.#options.onQr?.(update.qr);
+      return;
+    }
+    if (update.connection === "open") {
+      this.#reconnectAttempt = 0;
+      this.#nextReconnectAt = undefined;
+      this.#lastDisconnectCode = undefined;
+      state.setConnectionState("open", this.#socket?.user?.id, this.#socket?.user?.lid);
+      this.#options.logger.info("WhatsApp connection opened");
+      return;
+    }
+    if (update.connection !== "close") return;
+
+    const disconnect = update.lastDisconnect as { error?: unknown } | undefined;
+    const code = statusCode(disconnect?.error);
+    this.#lastDisconnectCode = code;
+    if (code !== undefined && TERMINAL_DISCONNECTS.has(code)) {
+      state.setConnectionState("logged_out");
+      this.#options.logger.warn("WhatsApp session is no longer valid; explicit relink required", {
+        code,
+      });
+      return;
+    }
+    if (this.#stopping) {
+      state.setConnectionState("disconnected");
+      return;
+    }
+    void this.#scheduleReconnect();
+  }
+
+  async #scheduleReconnect(): Promise<void> {
+    if (this.#reconnectTask || this.#stopping) return;
+    this.#reconnectTask = this.reconnectLoop().finally(() => {
+      this.#reconnectTask = undefined;
+    });
+    await this.#reconnectTask;
+  }
+
+  private async reconnectLoop(): Promise<void> {
+    while (!this.#stopping && this.#reconnectAttempt < this.#maxAttempts) {
+      const exponent = Math.min(this.#reconnectAttempt, 20);
+      const cap = Math.min(this.#maxDelay, this.#baseDelay * 2 ** exponent);
+      const delay = Math.floor(cap * (0.5 + this.#random() * 0.5));
+      this.#reconnectAttempt += 1;
+      this.#nextReconnectAt = new Date(Date.now() + delay).toISOString();
+      this.#options.repository.setConnectionState("reconnecting");
+      this.#options.logger.warn("WhatsApp connection lost; reconnecting with bounded backoff", {
+        attempt: this.#reconnectAttempt,
+        maxAttempts: this.#maxAttempts,
+        delayMs: delay,
+      });
+      await this.#sleep(delay);
+      if (this.#stopping) break;
+      if (this.#socket?.connect) {
+        try {
+          await this.#socket.connect();
+        } catch (error) {
+          this.#options.logger.warn("reconnect attempt failed", { error });
+          this.#socket = undefined;
+          this.#createSocket();
+        }
+      } else {
+        this.#socket = undefined;
+        this.#createSocket();
+      }
+      // The next connection.update event decides if further retries are needed.
+      return;
+    }
+    if (!this.#stopping) {
+      this.#options.repository.setConnectionState("error");
+      this.#options.logger.error("reconnect attempt limit reached");
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (!this.#started) return;
+    this.#stopping = true;
+    const socket = this.#socket;
+    this.#socket = undefined;
+    try {
+      await socket?.end();
+    } finally {
+      if (this.#options.repository.getConnectionState() !== "logged_out") {
+        this.#options.repository.setConnectionState("disconnected");
+      }
+      await this.#lock.release();
+      this.#started = false;
+    }
+  }
+
+  async unlink(): Promise<void> {
+    const acquiredHere = !this.#started;
+    if (acquiredHere) await this.#lock.acquire();
+    this.#stopping = true;
+    try {
+      if (this.#socket) await this.#socket.logout();
+    } finally {
+      this.#socket = undefined;
+      this.#options.repository.clearSignalKeys();
+      this.#options.repository.db
+        .query("DELETE FROM auth_creds WHERE account_id=?")
+        .run(this.#options.accountId);
+      this.#options.repository.setConnectionState("logged_out");
+      if (acquiredHere) await this.#lock.release();
+    }
+  }
+
+  async waitForState(
+    targets: readonly ConnectionState[],
+    timeoutMs = 120_000,
+  ): Promise<ConnectionState> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const state = this.#options.repository.getConnectionState();
+      if (targets.includes(state)) return state;
+      await this.#sleep(100);
+    }
+    throw new Error("Timed out waiting for WhatsApp connection state");
+  }
+
+  snapshot(): ConnectionSnapshot {
+    return {
+      state: this.#options.repository.getConnectionState(),
+      reconnectAttempt: this.#reconnectAttempt,
+      ...(this.#nextReconnectAt === undefined ? {} : { nextReconnectAt: this.#nextReconnectAt }),
+      ...(this.#lastDisconnectCode === undefined
+        ? {}
+        : { lastDisconnectCode: this.#lastDisconnectCode }),
+      syncCoverage: this.#options.repository.listSyncCoverage(),
+    };
+  }
+}

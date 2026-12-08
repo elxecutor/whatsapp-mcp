@@ -1,0 +1,219 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { AuthenticationState } from "@whiskeysockets/baileys";
+import { createNullLogger } from "../../src/core/logger";
+import { WhatsAppRepository } from "../../src/storage/repository";
+import type { SocketAdapter, SocketEvents, SocketFactory } from "../../src/whatsapp/adapter";
+import { WhatsAppLifecycle } from "../../src/whatsapp/lifecycle";
+
+type EventName =
+  | "connection.update"
+  | "creds.update"
+  | "messaging-history.set"
+  | "messaging-history.status"
+  | "chats.upsert"
+  | "chats.update"
+  | "chats.delete"
+  | "contacts.upsert"
+  | "contacts.update"
+  | "messages.upsert"
+  | "messages.update"
+  | "messages.delete"
+  | "message-receipt.update";
+
+class FakeSocket implements SocketAdapter {
+  readonly listeners = new Map<EventName, Array<(data: never) => void>>();
+  readonly ev: SocketEvents = {
+    on: (event: EventName, listener: (data: never) => void) => {
+      const listeners = this.listeners.get(event) ?? [];
+      listeners.push(listener);
+      this.listeners.set(event, listeners);
+    },
+  } as SocketEvents;
+  readonly user = { id: "123@s.whatsapp.net", lid: "abc@lid" };
+  connectCalls = 0;
+  endCalls = 0;
+  logoutCalls = 0;
+
+  emit(event: EventName, data: unknown): void {
+    for (const listener of this.listeners.get(event) ?? []) listener(data as never);
+  }
+
+  async connect(): Promise<void> {
+    this.connectCalls += 1;
+    this.emit("connection.update", { connection: "open" });
+  }
+
+  async end(): Promise<void> {
+    this.endCalls += 1;
+  }
+
+  async logout(): Promise<void> {
+    this.logoutCalls += 1;
+  }
+}
+
+const resources: Array<{ db: Database; dir: string }> = [];
+afterEach(async () => {
+  for (const { db, dir } of resources.splice(0)) {
+    try {
+      db.close();
+    } catch {
+      // Already closed by a failing test.
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initAuthCreds } from "@whiskeysockets/baileys";
+
+async function setup(): Promise<{ repo: WhatsAppRepository; dir: string; db: Database }> {
+  const dir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-life-"));
+  const db = new Database(":memory:");
+  const repo = new WhatsAppRepository(db, "lifecycle-test");
+  resources.push({ db, dir });
+  return { repo, dir, db };
+}
+
+function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = []): SocketFactory {
+  return (_auth: AuthenticationState) => {
+    authStates.push(_auth);
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket;
+  };
+}
+
+describe("WhatsAppLifecycle", () => {
+  test("initializes auth for explicit link, persists QR state and identity on open", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const authStates: AuthenticationState[] = [];
+    const qrs: string[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets, authStates),
+      onQr: (qr) => qrs.push(qr),
+    });
+    await lifecycle.start(true);
+    const socket = sockets[0];
+    expect(socket).toBeDefined();
+    socket?.emit("connection.update", { qr: "fixture-qr" });
+    expect(repo.getConnectionState()).toBe("qr");
+    expect(qrs).toEqual(["fixture-qr"]);
+    socket?.emit("connection.update", { connection: "open" });
+    expect(repo.getConnectionState()).toBe("open");
+    expect(repo.getIdentity()).toEqual({ meJid: "123@s.whatsapp.net", meLid: "abc@lid" });
+    await lifecycle.stop();
+    expect(socket?.endCalls).toBe(1);
+    expect(repo.getConnectionState()).toBe("disconnected");
+  });
+
+  test("persists creds updates and ingests incoming events", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const authStates: AuthenticationState[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets, authStates),
+    });
+    await lifecycle.start(true);
+    const socket = sockets[0] as FakeSocket;
+    socket.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        {
+          key: { remoteJid: "chat@s.whatsapp.net", id: "incoming", fromMe: false },
+          messageTimestamp: 1_700_000_000,
+          message: { conversation: "fixture content" },
+        },
+      ],
+    });
+    const count = repo.db.query("SELECT count(*) AS n FROM messages").get();
+    expect(count).toEqual({ n: 1 });
+    if (authStates[0]) authStates[0].creds.registered = true;
+    socket.emit("creds.update", {});
+    expect(repo.loadCreds()?.registered).toBe(true);
+    await lifecycle.stop();
+  });
+
+  test("terminal logout does not reconnect; user must explicitly relink", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+      sleep: async () => {},
+    });
+    await lifecycle.start(true);
+    sockets[0]?.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode: 401 } } },
+    });
+    expect(repo.getConnectionState()).toBe("logged_out");
+    expect(sockets).toHaveLength(1);
+    await lifecycle.stop();
+    expect(repo.getConnectionState()).toBe("logged_out");
+  });
+
+  test("refuses to overwrite a linked account during link", async () => {
+    const { repo, dir } = await setup();
+    const creds = initAuthCreds();
+    creds.registered = true;
+    creds.me = { id: "linked@s.whatsapp.net" };
+    repo.saveCreds(creds);
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor([]),
+    });
+    await expect(lifecycle.start(true)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(repo.loadCreds()?.me?.id).toBe("linked@s.whatsapp.net");
+  });
+
+  test("retries transient disconnect with bounded backoff", async () => {
+    const { repo, dir } = await setup();
+    repo.saveCreds(initAuthCreds());
+    const sockets: FakeSocket[] = [];
+    const delays: number[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      random: () => 0,
+      baseReconnectDelayMs: 100,
+      maxReconnectDelayMs: 200,
+      maxReconnectAttempts: 2,
+    });
+    await lifecycle.start(false);
+    const socket = sockets[0] as FakeSocket;
+    socket.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode: 408 } } },
+    });
+    await Bun.sleep(0);
+    expect(socket.connectCalls).toBe(1);
+    expect(delays).toEqual([50]);
+    expect(repo.getConnectionState()).toBe("open");
+    await lifecycle.stop();
+  });
+});

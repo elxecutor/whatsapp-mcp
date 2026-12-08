@@ -23,9 +23,26 @@ Status legend for **Upstream**:
 
 ## Foundation
 
-| Operation       | Upstream mechanism | Upstream | Implementation  | Live verification                | Notes                                       |
-| --------------- | ------------------ | -------- | --------------- | -------------------------------- | ------------------------------------------- |
-| `server_health` | Local MCP tool     | n/a      | **Implemented** | MCP SDK + OpenCode call verified | Reports runtime probes; no WhatsApp access. |
+| Operation           | Upstream mechanism         | Upstream | Implementation  | Live verification                  | Notes                                       |
+| ------------------- | -------------------------- | -------- | --------------- | ---------------------------------- | ------------------------------------------- |
+| `server_health`     | Local MCP tool             | n/a      | **Implemented** | MCP SDK + OpenCode call verified   | Reports runtime probes; no WhatsApp access. |
+| `connection_status` | Local account/sync records | n/a      | **Implemented** | Offline repository + MCP handshake | Read-only; no network call.                 |
+
+## Authentication, connection and persistence (Milestone 1)
+
+| Operation                   | Upstream mechanism                                               | Upstream  | Implementation                  | Live verification       | Notes                                                              |
+| --------------------------- | ---------------------------------------------------------------- | --------- | ------------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| QR linking                  | `makeWASocket`, `connection.update.qr`, `initAuthCreds`          | Supported | Implemented; live gate pending  | Fake socket only        | QR rendered only by explicit local CLI.                            |
+| Auth persistence            | Baileys `AuthenticationState` / `SignalKeyStore`; SQLite adapter | Supported | Implemented; offline tests pass | Live restart not tested | Binary values use Baileys `BufferJSON`; local plaintext.           |
+| Connection lifecycle        | Baileys `connection.update`, `connect`, `end`, `logout`          | Supported | Implemented; live gate pending  | Fake socket only        | Bounded retries; terminal logout requires relink.                  |
+| Exclusive local owner       | OS exclusive-create lock file                                    | n/a       | Implemented; offline tests pass | Local process tests     | Single owner per account; no IPC/concurrent-client support.        |
+| History sync ingestion      | `messaging-history.set`, `messaging-history.status`              | Partial   | Implemented; live gate pending  | Fixture only            | Coverage is limited to events observed.                            |
+| Incremental event ingestion | Baileys message/chat/contact/receipt events                      | Partial   | Implemented; live gate pending  | Fixture only            | Stable account/chat/message/participant key; provenance retained.  |
+| Deletion handling           | `messages.delete`, `chats.delete`                                | Partial   | Implemented; live gate pending  | Fixture only            | Local tombstones prevent replay resurrection.                      |
+| `link` CLI                  | local Baileys socket + terminal QR                               | Supported | Implemented; not live exercised | None                    | Explicit user action; timeout 120s by default.                     |
+| `status` CLI                | local SQLite state                                               | n/a       | Implemented                     | Offline available       | Does not expose credentials.                                       |
+| `unlink` CLI                | Baileys `logout()` when connected                                | Supported | Implemented; not live exercised | None                    | Requires confirmed online logout; retains auth on failure.         |
+| `purge` CLI                 | Account-scoped SQLite cascade delete                             | n/a       | Implemented                     | Offline available       | Confirmation required; does not broadly delete the data directory. |
 
 ## Messaging (Milestone 2)
 

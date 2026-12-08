@@ -49,12 +49,25 @@ try {
   if (!payload.ok || payload.data?.runtime?.sqliteFts5 !== true) {
     throw new Error(`server_health reported a failure: ${block.text}`);
   }
+  const connectionResult = await client.callTool({ name: "connection_status", arguments: {} });
+  const connectionContent = (
+    connectionResult as { content?: Array<{ type: string; text?: string }> }
+  ).content;
+  const connectionBlock = connectionContent?.[0];
+  if (
+    connectionBlock?.type !== "text" ||
+    connectionBlock.text === undefined ||
+    !(JSON.parse(connectionBlock.text) as { ok?: boolean }).ok
+  ) {
+    throw new Error("connection_status tool failed");
+  }
 
   console.log(
     JSON.stringify(
       {
         handshake: "ok",
         tools: tools.map((tool) => tool.name),
+        connectionStatus: "ok",
         sqliteFts5: true,
       },
       null,

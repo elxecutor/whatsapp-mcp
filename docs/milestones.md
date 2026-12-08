@@ -111,13 +111,82 @@ Milestone 1 — authentication, connection and persistence.
 
 ---
 
-## Milestone 1 — P0: authentication, connection and persistence — **not started**
+## Milestone 1 — P0: authentication, connection and persistence — **in progress**
 
 Dependencies: Milestone 0.
 
-Gate: offline lifecycle tests pass; authorized live QR link, receive event,
-restart without relink and reconnect demonstrated. No credentials in Git/logs.
-If no test account is available, mark live gate pending.
+### Scope delivered (offline implementation)
+
+- Numbered transactional SQLite migration with account-scoped auth creds and
+  Signal keys, chats, contacts, messages, receipts, sync coverage and event
+  ingestion tables.
+- Baileys `AuthenticationState` adapter using `bun:sqlite` and Baileys
+  `BufferJSON` for binary key round-tripping.
+- Exclusive local owner lock (0600 lock file, stale same-host PID detection).
+- Injectable Baileys socket adapter and lifecycle state machine; no socket is
+  constructed/connected until explicit CLI link or stored credentials.
+- Bounded exponential reconnect (8 attempts default, capped 60 seconds), terminal
+  logout handling, no retry for logged-out/forbidden/bad-session states.
+- Event ingestion for history batches, incremental messages, edits/status
+  updates, receipts, chat/contact events and deletion tombstones. Stable key is
+  account/chat/message/participant; replays do not resurrect tombstones.
+- CLI: `status`, `link`, `unlink`, `purge`; QR is rendered only in the local
+  `link` terminal, not MCP stdout/logs. Unlink requires confirmed server logout
+  before deleting credentials; offline failure retains credentials.
+- MCP read-only `connection_status` tool with identity and history coverage;
+  MCP starts a connection only when credentials are already present.
+- Tests use an injected fake socket; no network or WhatsApp mutations are used.
+
+### Verification
+
+```text
+bun run typecheck
+  -> pass
+bun run lint
+  -> pass (full run below)
+bun test
+  -> 40 pass, 0 fail, 137 assertions across 12 files
+bun run smoke:mcp
+  -> pass with repository initialized; server_health and connection_status verified
+bun run cli -- status (temporary private data dir)
+  -> pass; disconnected, no credentials, no identity values
+bun run cli -- purge --yes (temporary private data dir)
+  -> pass; account-scoped local records removed
+bun install --frozen-lockfile
+  -> pass; lockfile unchanged
+```
+
+The offline tests verify SQLite migration idempotence, credential and binary
+key persistence, key deletion, message deduplication, UTC timestamp
+normalization, tombstone replay protection, history coverage, QR callback,
+connection identity, transient reconnect, terminal logout behavior, lock
+exclusion and stale-lock recovery.
+
+### Live gate — pending
+
+No authorized secondary WhatsApp account was provided or linked. Therefore the
+following acceptance criteria are **not verified**:
+
+- QR linking against the live WhatsApp service under Bun.
+- Receiving a message, restarting without relinking, and reconnecting.
+- Remote unlink/logout behavior.
+
+Baileys 7.1.1 declares Node >=20, while this project is constrained to Bun.
+Offline import and fake-socket tests are not evidence that the live protocol
+works under Bun. Do not mark this milestone verified until the live gate is
+performed with an authorized account.
+
+### Remaining risks / next
+
+- Live confirmation is required before `bun run cli -- link`; do not use the
+  user's primary account without explicit authorization.
+- Connection lock process recovery and SQLite disk-error behavior need further
+  hardening at Milestone 9.
+- Local auth and messages are plaintext inside a permission-restricted data
+  directory.
+- Proceed to Milestone 2 only after the user elects to defer/accept the pending
+  live gate; the strict dependency order keeps messaging dependent on the
+  still-unverified live connection.
 
 ---
 

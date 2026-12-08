@@ -1,0 +1,154 @@
+import type { Database } from "bun:sqlite";
+import { AppError, ERROR_CODES } from "../core/errors";
+
+export interface Migration {
+  readonly version: number;
+  readonly name: string;
+  readonly sql: string;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: "auth_state_and_account",
+    sql: `
+      CREATE TABLE accounts (
+        account_id TEXT PRIMARY KEY,
+        me_jid TEXT,
+        me_lid TEXT,
+        connection_state TEXT NOT NULL DEFAULT 'disconnected'
+          CHECK (connection_state IN ('disconnected','connecting','qr','open','reconnecting','logged_out','error')),
+        connection_updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE auth_creds (
+        account_id TEXT PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE signal_keys (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        id TEXT NOT NULL,
+        value_json TEXT NOT NULL,
+        PRIMARY KEY (account_id, type, id)
+      );
+      CREATE INDEX signal_keys_type ON signal_keys(account_id, type);
+
+      CREATE TABLE chats (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        jid TEXT NOT NULL,
+        name TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        unread_count INTEGER,
+        last_message_timestamp INTEGER,
+        raw_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, jid)
+      );
+
+      CREATE TABLE contacts (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        jid TEXT NOT NULL,
+        lid TEXT,
+        phone_number TEXT,
+        name TEXT,
+        notify TEXT,
+        username TEXT,
+        raw_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, jid)
+      );
+      CREATE INDEX contacts_phone ON contacts(account_id, phone_number);
+      CREATE INDEX contacts_lid ON contacts(account_id, lid);
+
+      CREATE TABLE messages (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '',
+        from_me INTEGER NOT NULL DEFAULT 0,
+        timestamp_ms INTEGER,
+        status INTEGER,
+        message_json TEXT,
+        tombstone_scope TEXT CHECK (tombstone_scope IN ('local','everyone','chat')),
+        tombstone_at TEXT,
+        provenance TEXT NOT NULL DEFAULT 'event'
+          CHECK (provenance IN ('event','history','history_request')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, chat_jid, message_id, participant_jid)
+      );
+      CREATE INDEX messages_chat_time ON messages(account_id, chat_jid, timestamp_ms DESC, message_id);
+
+      CREATE TABLE message_receipts (
+        account_id TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '',
+        receipt_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, chat_jid, message_id, participant_jid)
+      );
+
+      CREATE TABLE sync_coverage (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        sync_type TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('in_progress','complete','paused','error')),
+        explicit INTEGER NOT NULL DEFAULT 0,
+        progress INTEGER,
+        started_at TEXT,
+        completed_at TEXT,
+        gap_json TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, sync_type)
+      );
+
+      CREATE TABLE event_ingestion (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        entity_key TEXT,
+        provenance TEXT NOT NULL CHECK (provenance IN ('event','history','history_request')),
+        occurred_at TEXT NOT NULL
+      );
+      CREATE INDEX event_ingestion_account ON event_ingestion(account_id, sequence);
+    `,
+  },
+];
+
+/** Apply each numbered migration atomically and refuse unknown future schemas. */
+export function applyMigrations(db: Database, now: () => Date = () => new Date()): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+  const current = db
+    .query("SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations")
+    .get() as { version: number } | null;
+  const currentVersion = current?.version ?? 0;
+  const latestVersion = MIGRATIONS.at(-1)?.version ?? 0;
+  if (currentVersion > latestVersion) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Database schema is newer than this application", {
+      details: { currentVersion, latestVersion },
+    });
+  }
+
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= currentVersion) continue;
+    db.transaction(() => {
+      db.exec(migration.sql);
+      db.query("INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)").run(
+        migration.version,
+        migration.name,
+        now().toISOString(),
+      );
+    })();
+  }
+}

@@ -1,0 +1,183 @@
+import { stdin, stdout } from "node:process";
+import { createInterface } from "node:readline/promises";
+import qrcode from "qrcode-terminal";
+import { loadConfig } from "../config";
+import { ensurePrivateDir } from "../core/fs";
+import { createLogger } from "../core/logger";
+import { openRepository } from "../storage/runtime";
+import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
+import { ConnectionLock } from "../whatsapp/lock";
+
+function usage(): never {
+  console.error(`Usage:
+  bun run cli -- status
+  bun run cli -- link [--timeout-seconds N]
+  bun run cli -- unlink [--yes]
+  bun run cli -- purge [--yes]
+
+Linking and unlinking affect the authorized WhatsApp account. Link displays a
+pairing QR in this terminal only. Purge permanently deletes local account data.`);
+  process.exit(2);
+}
+
+async function askConfirmation(message: string, yes: boolean): Promise<boolean> {
+  if (yes) return true;
+  if (!stdin.isTTY || !stdout.isTTY) {
+    console.error("Refusing destructive operation without an interactive terminal or --yes.");
+    return false;
+  }
+  const rl = createInterface({ input: stdin, output: stdout });
+  try {
+    const answer = await rl.question(`${message} [y/N] `);
+    return answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
+async function main(): Promise<void> {
+  const [, , command, ...args] = process.argv;
+  if (!command || !["status", "link", "unlink", "purge"].includes(command)) usage();
+
+  const config = loadConfig();
+  const logger = createLogger({ level: config.logLevel, name: "whatsapp-mcp-cli" });
+  await ensurePrivateDir(config.dataDir);
+  const { repository, close } = await openRepository({
+    dbPath: config.dbPath,
+    accountId: config.accountId,
+    logger,
+  });
+
+  const yes = args.includes("--yes");
+  try {
+    if (command === "status") {
+      console.log(
+        JSON.stringify(
+          {
+            accountId: config.accountId,
+            connectionState: repository.getConnectionState(),
+            identity: repository.getIdentity(),
+            syncCoverage: repository.listSyncCoverage(),
+            credentialsPresent: repository.loadCreds() !== undefined,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    if (command === "purge") {
+      const accepted = await askConfirmation(
+        `Permanently delete all local WhatsApp data for account '${config.accountId}'?`,
+        yes,
+      );
+      if (!accepted) {
+        console.error("Purge cancelled.");
+        process.exitCode = 1;
+        return;
+      }
+      const purgeLock = new ConnectionLock(`${config.dataDir}/connection.lock`, config.accountId);
+      await purgeLock.acquire();
+      try {
+        repository.purgeAccount();
+      } finally {
+        await purgeLock.release();
+      }
+      console.log(`Purged local data for account '${config.accountId}'.`);
+      return;
+    }
+
+    const lockPath = `${config.dataDir}/connection.lock`;
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: config.accountId,
+      lockPath,
+      repository,
+      logger,
+      ...(command === "link"
+        ? {
+            onQr: (qr: string) => {
+              console.error("Scan this QR code using WhatsApp → Linked devices → Link a device:");
+              qrcode.generate(qr, { small: true }, (terminalQr) => console.error(terminalQr));
+            },
+          }
+        : {}),
+    });
+
+    if (command === "unlink") {
+      const accepted = await askConfirmation(
+        `Unlink WhatsApp account '${config.accountId}' and delete its local credentials?`,
+        yes,
+      );
+      if (!accepted) {
+        console.error("Unlink cancelled.");
+        process.exitCode = 1;
+        return;
+      }
+      if (repository.loadCreds()) {
+        await lifecycle.start(false);
+        try {
+          const state = await lifecycle.waitForState(["open", "logged_out", "error"], 30_000);
+          if (state === "open") {
+            await lifecycle.unlink();
+            console.log("WhatsApp logout requested and local credentials removed.");
+          } else if (state === "logged_out") {
+            await lifecycle.unlink();
+            console.log("Session was already logged out; local credentials removed.");
+          } else {
+            console.error(
+              "Could not connect to WhatsApp. Local credentials were retained; retry while online or remove the device from WhatsApp → Linked devices.",
+            );
+            process.exitCode = 1;
+          }
+        } catch (error) {
+          console.error(
+            `Could not confirm a server-side logout (${error instanceof Error ? error.message : "timeout"}). Local credentials were retained.`,
+          );
+          process.exitCode = 1;
+        } finally {
+          await lifecycle.stop();
+        }
+      } else {
+        console.log("No local credentials are present.");
+      }
+      return;
+    }
+
+    if (command === "link") {
+      const timeoutIndex = args.indexOf("--timeout-seconds");
+      const timeoutSeconds = timeoutIndex >= 0 ? Number(args[timeoutIndex + 1]) : 120;
+      if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) {
+        throw new Error("--timeout-seconds must be an integer from 1 to 600");
+      }
+      try {
+        await lifecycle.start(true);
+        console.error("Waiting for WhatsApp QR. Scan only with your authorized account.");
+        const state = await lifecycle.waitForState(
+          ["open", "logged_out", "error"],
+          timeoutSeconds * 1000,
+        );
+        if (state === "open") {
+          console.error("WhatsApp linked. Keep this process running to own the connection.");
+          await new Promise<void>((resolve) => {
+            process.once("SIGINT", () => resolve());
+            process.once("SIGTERM", () => resolve());
+          });
+        } else {
+          console.error(`Link ended with state: ${state}`);
+          process.exitCode = 1;
+        }
+      } finally {
+        await lifecycle.stop();
+      }
+      return;
+    }
+  } finally {
+    close();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "Unexpected CLI failure");
+  process.exitCode = 1;
+});

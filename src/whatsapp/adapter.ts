@@ -1,0 +1,36 @@
+import makeWASocket, { type AuthenticationState } from "@whiskeysockets/baileys";
+
+export interface SocketEvents {
+  on(event: "connection.update", listener: (update: Record<string, unknown>) => void): void;
+  on(event: "creds.update", listener: (update: Record<string, unknown>) => void): void;
+  on(event: "messaging-history.set", listener: (data: Record<string, unknown>) => void): void;
+  on(event: "messaging-history.status", listener: (data: Record<string, unknown>) => void): void;
+  on(event: "chats.upsert", listener: (data: Record<string, unknown>[]) => void): void;
+  on(event: "chats.update", listener: (data: Record<string, unknown>[]) => void): void;
+  on(event: "chats.delete", listener: (data: string[]) => void): void;
+  on(event: "contacts.upsert", listener: (data: Record<string, unknown>[]) => void): void;
+  on(event: "contacts.update", listener: (data: Record<string, unknown>[]) => void): void;
+  on(event: "messages.upsert", listener: (data: Record<string, unknown>) => void): void;
+  on(event: "messages.update", listener: (data: Record<string, unknown>[]) => void): void;
+  on(event: "messages.delete", listener: (data: Record<string, unknown>) => void): void;
+  on(event: "message-receipt.update", listener: (data: Record<string, unknown>[]) => void): void;
+}
+
+export interface SocketAdapter {
+  readonly ev: SocketEvents;
+  readonly user?: { id?: string; lid?: string };
+  end(error?: Error): Promise<void> | void;
+  logout(): Promise<void>;
+  connect?(): Promise<void>;
+}
+
+export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;
+
+/** Concrete Baileys factory isolated behind an injectable adapter interface. */
+export const baileysSocketFactory: SocketFactory = (auth) => {
+  return makeWASocket({
+    auth,
+    printQRInTerminal: false,
+    markOnlineOnConnect: false,
+  }) as unknown as SocketAdapter;
+};

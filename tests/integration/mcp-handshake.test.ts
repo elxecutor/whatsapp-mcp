@@ -69,6 +69,30 @@ describe("MCP stdio handshake", () => {
       expect(payload.data.runtime.sqliteFts5).toBe(true);
       expect(payload.data.runtime.webCrypto).toBe(true);
       expect(payload.data.safety.readOnlyByDefault).toBe(true);
+
+      const connectionResult = await client.callTool({
+        name: "connection_status",
+        arguments: {},
+      });
+      const connectionContent = (
+        connectionResult as { content?: Array<{ type: string; text?: string }> }
+      ).content;
+      const connectionBlock = connectionContent?.[0];
+      expect(connectionBlock?.type).toBe("text");
+      if (
+        connectionBlock === undefined ||
+        connectionBlock.type !== "text" ||
+        connectionBlock.text === undefined
+      ) {
+        throw new Error("connection_status returned no text content");
+      }
+      const connectionPayload = JSON.parse(connectionBlock.text) as {
+        ok: boolean;
+        data: { connection: { state: string }; credentialsPresent: boolean };
+      };
+      expect(connectionPayload.ok).toBe(true);
+      expect(connectionPayload.data.connection.state).toBe("disconnected");
+      expect(connectionPayload.data.credentialsPresent).toBe(false);
     } finally {
       await client.close();
     }

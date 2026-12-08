@@ -2,7 +2,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Config } from "../config";
 import type { Logger } from "../core/logger";
 import type { RuntimeInfo } from "../core/runtime";
+import type { WhatsAppRepository } from "../storage/repository";
 import { SERVER_NAME, SERVER_VERSION } from "../version";
+import type { WhatsAppLifecycle } from "../whatsapp/lifecycle";
+import { registerConnectionStatusTool } from "./tools/connection";
 import { registerHealthTool } from "./tools/health";
 
 export interface ServerDependencies {
@@ -10,6 +13,8 @@ export interface ServerDependencies {
   readonly logger: Logger;
   readonly runtime: RuntimeInfo;
   readonly startedAtMs: number;
+  readonly repository?: WhatsAppRepository;
+  readonly lifecycle?: WhatsAppLifecycle;
 }
 
 const INSTRUCTIONS = [
@@ -39,6 +44,9 @@ export function createServer(deps: ServerDependencies): McpServer {
     version: SERVER_VERSION,
     logger: deps.logger,
   });
+  if (deps.repository) {
+    registerConnectionStatusTool(server, deps.repository, deps.lifecycle);
+  }
 
   return server;
 }
