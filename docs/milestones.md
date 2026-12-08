@@ -294,8 +294,9 @@ with status `PENDING` (1). The user subsequently reported that the message
 arrived; this is user-reported receipt, not a separately observed protocol
 delivery or read receipt. A separate, user-approved quoted reply was submitted
 once; `get_message` observed its outgoing record as `PENDING` (1), with private
-protocol fields redacted. Reply delivery/read and actual rendering as a quote
-have not yet been confirmed. No recipient, message content, or message ID is
+protocol fields redacted. The user subsequently confirmed receipt and rendering
+as a quote; protocol delivery and read receipts were not independently confirmed.
+No recipient, message content, or message ID is
 recorded in this ledger. Live forwarding, reaction, edit, and both deletion scopes remain untested.
 This milestone is not verified.
 
