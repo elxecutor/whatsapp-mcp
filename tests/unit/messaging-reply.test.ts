@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
+import { BufferJSON, generateWAMessageFromContent, type WAMessage } from "@whiskeysockets/baileys";
 import { ApprovalGate } from "../../src/core/approvals";
 import { MessagingMutations, type TextSender } from "../../src/modules/messaging/mutations";
 import { WhatsAppRepository } from "../../src/storage/repository";
@@ -139,6 +139,52 @@ describe("approved replies", () => {
       expect(() => f.service.prepareReply("123@g.us", "reply", "group-id")).toThrow();
       const p = f.service.prepareReply("123@g.us", "reply", "group-id", "999@lid");
       expect(p.action.payload.participant).toBe("999@lid");
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test("group reply quotes text without exposing sender-key metadata or guessing participant", async () => {
+    const f = fixture({
+      canSend: () => true,
+      sendText: async () => undefined,
+      sendReply: async () => "id",
+    });
+    try {
+      const secret = Buffer.from("group-secret-fixture");
+      const message = {
+        key: { remoteJid: "123@g.us", id: "group-id", participant: "999@lid", fromMe: false },
+        message: {
+          senderKeyDistributionMessage: {
+            groupId: "123@g.us",
+            axolotlSenderKeyDistributionMessage: secret,
+          },
+          conversation: "group fixture",
+        },
+      };
+      f.repo.saveMessage(message, "event");
+      const p = f.service.prepareReply("123@g.us", "reply", "group-id", "999@lid");
+      expect(p.action.payload.quotedText).toBe("group fixture");
+      expect(JSON.stringify(p)).not.toContain(secret.toString("base64"));
+      expect(JSON.stringify(f.gate.review(p.approval.id))).not.toContain(secret.toString("base64"));
+      const wire = generateWAMessageFromContent(
+        "123@g.us",
+        { extendedTextMessage: { text: "reply" } },
+        { userJid: "123@s.whatsapp.net", quoted: message },
+      );
+      const context = wire.message?.extendedTextMessage?.contextInfo;
+      expect(context?.participant).toBe("999@lid");
+      expect(context?.quotedMessage?.conversation).toBe("group fixture");
+      expect(context?.quotedMessage?.senderKeyDistributionMessage).toBeFalsy();
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      expect((await f.service.execute(p.approval.id, p.action)).status).toBe("submitted");
+      f.repo.saveMessage(
+        { ...message, key: { ...message.key, id: "inconsistent" }, participant: "888@lid" },
+        "event",
+      );
+      expect(() => f.service.prepareReply("123@g.us", "reply", "inconsistent", "999@lid")).toThrow(
+        expect.objectContaining({ code: "UNSUPPORTED" }),
+      );
     } finally {
       f.db.close();
     }

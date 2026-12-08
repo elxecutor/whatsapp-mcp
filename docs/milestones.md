@@ -281,7 +281,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (104 passed, 556 assertions), and
+`bun install --frozen-lockfile`, `bun test` (105 passed, 564 assertions), and
 `bun run smoke:mcp` all passed. MCP stdio integration tests verify that
 preparing reply, forward, edit and both deletion scopes does not expose a
 fixture protocol secret or raw source snapshots. Offline tests cover the text dispatch path and
@@ -319,6 +319,12 @@ No recipient, message content, or message ID is recorded in this ledger.
 This milestone remains in progress: other supported group-message variants have
 not been separately validated live. Milestone 1 also remains in progress; remote unlink is unverified. The documented
 restrictions remain.
+
+Group-reply preparation initially rejected an incoming text with accompanying
+sender-key distribution metadata. It now permits that metadata only for group
+replies, requires a consistent observed participant, and binds the full source
+hash. A pinned-Baileys offline test confirms the generated quote contains the
+text and participant but not sender-key metadata. Live group reply remains pending.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored

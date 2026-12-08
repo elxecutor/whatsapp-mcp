@@ -191,7 +191,10 @@ export class MessagingMutations {
     return { json: row.message_json, message, timestampMs: row.timestamp_ms };
   }
 
-  private replyPreview(message: WAMessage): {
+  private replyPreview(
+    message: WAMessage,
+    allowGroupSenderKey = false,
+  ): {
     quotedText: string;
     quotedType: "conversation" | "extendedTextMessage";
   } {
@@ -202,7 +205,15 @@ export class MessagingMutations {
         "Only ordinary text messages can be quoted safely",
       );
     }
-    const keys = Object.keys(content).filter((key) => key !== "messageContextInfo");
+    const keys = Object.keys(content).filter(
+      (key) =>
+        key !== "messageContextInfo" &&
+        !(
+          allowGroupSenderKey &&
+          message.key.remoteJid?.endsWith("@g.us") &&
+          key === "senderKeyDistributionMessage"
+        ),
+    );
     if (keys.length !== 1)
       throw new AppError(
         ERROR_CODES.UNSUPPORTED,
@@ -249,7 +260,8 @@ export class MessagingMutations {
     if (!reference.success)
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid reply reference or text");
     const quoted = this.sourceMessage(recipient, messageId, participant);
-    const preview = this.replyPreview(quoted.message);
+    this.validateReplyParticipant(quoted.message);
+    const preview = this.replyPreview(quoted.message, true);
     const action = replyActionSchema.parse({
       action: "reply",
       recipient,
@@ -268,6 +280,19 @@ export class MessagingMutations {
       instruction:
         "Review the reply and quoted text in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
     };
+  }
+
+  private validateReplyParticipant(message: WAMessage): void {
+    if (!message.key.remoteJid?.endsWith("@g.us") || message.key.fromMe) return;
+    if (
+      !message.key.participant ||
+      (message.participant && message.participant !== message.key.participant)
+    ) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Incoming group reply requires a consistent observed participant",
+      );
+    }
   }
 
   private validateForwardSource(message: WAMessage): {
@@ -611,7 +636,8 @@ export class MessagingMutations {
         parsed.data.payload.messageId,
         parsed.data.payload.participant,
       );
-      const preview = this.replyPreview(snapshot.message);
+      this.validateReplyParticipant(snapshot.message);
+      const preview = this.replyPreview(snapshot.message, true);
       if (
         this.snapshotHash(snapshot.json) !== parsed.data.payload.quotedHash ||
         preview.quotedText !== parsed.data.payload.quotedText ||
