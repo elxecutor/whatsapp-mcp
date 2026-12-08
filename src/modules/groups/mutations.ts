@@ -1,0 +1,132 @@
+import { z } from "zod";
+import { ApprovalGate } from "../../core/approvals";
+import { AppError, ERROR_CODES } from "../../core/errors";
+import type { WhatsAppRepository } from "../../storage/repository";
+
+const group = z.string().regex(/^[0-9-]{1,240}@g\.us$/);
+const participant = z
+  .string()
+  .max(255)
+  .regex(/^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|lid)$/);
+const participants = z
+  .array(participant)
+  .min(1)
+  .max(10)
+  .refine((ids) => new Set(ids).size === ids.length);
+export const groupMutationActionSchema = z.strictObject({
+  action: z.enum(["add_members", "remove_members"]),
+  recipient: group,
+  payload: z.strictObject({ participants }),
+});
+export type GroupMutationAction = z.infer<typeof groupMutationActionSchema>;
+
+export interface GroupParticipantMutator {
+  canUpdateGroupParticipants(): boolean;
+  updateGroupParticipants(
+    jid: string,
+    participants: string[],
+    action: "add" | "remove",
+  ): Promise<Array<{ status: string; jid: string | undefined }>>;
+}
+
+export class GroupMutations {
+  private readonly gate: ApprovalGate;
+  constructor(
+    private readonly repo: WhatsAppRepository,
+    private readonly mutator?: GroupParticipantMutator,
+    private readonly timeoutMs = 20_000,
+  ) {
+    this.gate = new ApprovalGate(repo);
+  }
+
+  private knownGroup(jid: string): void {
+    if (
+      !this.repo.db
+        .query("SELECT 1 FROM chats WHERE account_id=? AND jid=?")
+        .get(this.repo.accountId, jid)
+    ) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, "Group is not present in local account data");
+    }
+  }
+
+  prepare(action: "add_members" | "remove_members", recipient: string, members: string[]) {
+    const parsed = groupMutationActionSchema.safeParse({
+      action,
+      recipient,
+      payload: { participants: members },
+    });
+    if (!parsed.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid group or participant IDs");
+    this.knownGroup(recipient);
+    return {
+      approval: this.gate.prepare(parsed.data),
+      action: parsed.data,
+      instruction:
+        "Review the exact group, action, and participant IDs locally; preparation does not change the group.",
+    };
+  }
+
+  async execute(id: string, input: unknown) {
+    const parsed = groupMutationActionSchema.safeParse(input);
+    if (!parsed.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid group participant action");
+    this.knownGroup(parsed.data.recipient);
+    if (!this.mutator?.canUpdateGroupParticipants()) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group participant updates are unavailable");
+    }
+    const approved = this.gate.consume(id, parsed.data);
+    const action = groupMutationActionSchema.parse(approved);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const rows = await Promise.race([
+        this.mutator.updateGroupParticipants(
+          action.recipient,
+          action.payload.participants,
+          action.action === "add_members" ? "add" : "remove",
+        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
+        }),
+      ]);
+      if (!Array.isArray(rows) || rows.length > 100)
+        throw new Error("invalid participant response");
+      const results = action.payload.participants.map((jid) => {
+        const matches = rows.filter((row) => row?.jid === jid);
+        const status =
+          matches.length === 1 &&
+          typeof matches[0]?.status === "string" &&
+          /^[0-9]{3}$/.test(matches[0].status)
+            ? matches[0].status
+            : null;
+        return { jid, status };
+      });
+      this.audit(id, action.action, "submitted");
+      return {
+        status: "submitted",
+        results,
+        warning:
+          "Statuses are server-reported per participant; null means missing or inconsistent. Inspect the group before any further action.",
+      };
+    } catch {
+      try {
+        this.audit(id, action.action, "ambiguous");
+      } catch {
+        /* approval remains consumed */
+      }
+      throw new AppError(
+        ERROR_CODES.AMBIGUOUS_SEND,
+        "Group update outcome is unknown. Do not retry automatically; inspect the group first.",
+      );
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private audit(id: string, action: GroupMutationAction["action"], event: string) {
+    this.repo.db
+      .query(
+        "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",
+      )
+      .run(id, this.repo.accountId, action, event, Date.now());
+  }
+}

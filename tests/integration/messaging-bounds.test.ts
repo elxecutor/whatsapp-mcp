@@ -98,6 +98,23 @@ describe("bounded messaging over MCP stdio", () => {
       const group = await client.callTool({ name: "get_group", arguments: { jid: "123@g.us" } });
       const groupRaw = (group as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(groupRaw).toContain("UNAVAILABLE");
+      const prepareGroup = await client.callTool({
+        name: "prepare_add_members",
+        arguments: { recipient: "123@g.us", participants: ["1@lid"] },
+      });
+      expect(prepareGroup.isError).toBeFalsy();
+      const groupActionRaw =
+        (prepareGroup as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      const groupAction = JSON.parse(groupActionRaw) as {
+        data: { approval: { id: string }; action: unknown };
+      };
+      const executeGroup = await client.callTool({
+        name: "execute_approved_action",
+        arguments: { approvalId: groupAction.data.approval.id, action: groupAction.data.action },
+      });
+      const executeRaw =
+        (executeGroup as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(executeRaw).toContain("UNAVAILABLE");
       const result = await client.callTool({
         name: "list_messages",
         arguments: {

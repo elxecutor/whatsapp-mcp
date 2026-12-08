@@ -37,6 +37,11 @@ export interface SocketAdapter {
   ): Promise<WAMessage | undefined>;
   chatModify?(mod: ChatModification, jid: string): Promise<void>;
   groupMetadata?(jid: string): Promise<GroupMetadata>;
+  groupParticipantsUpdate?(
+    jid: string,
+    participants: string[],
+    action: "add" | "remove",
+  ): Promise<Array<{ status: string; jid: string | undefined }>>;
 }
 
 export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;

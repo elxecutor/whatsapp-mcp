@@ -6,7 +6,16 @@ import { AppError, ERROR_CODES } from "./errors";
 const MAX_LIFETIME_MS = 5 * 60_000;
 const DEFAULT_LIFETIME_MS = 2 * 60_000;
 const MAX_PAYLOAD_BYTES = 32_768;
-const actionSchema = z.enum(["send_message", "reply", "forward", "edit", "delete", "reaction"]);
+const actionSchema = z.enum([
+  "send_message",
+  "reply",
+  "forward",
+  "edit",
+  "delete",
+  "reaction",
+  "add_members",
+  "remove_members",
+]);
 // JIDs are accepted verbatim, not translated from phone numbers or mapped between LIDs and PNs.
 const recipientSchema = z
   .string()

@@ -381,6 +381,19 @@ returned distinct members with partial-data warnings. No identifiers, member
 details or group settings were recorded in this ledger. Live contact reads,
 group mutations, and the milestone gate remain pending.
 
+`prepare_add_members` and `prepare_remove_members` now bind the exact locally
+observed group and 1–10 explicit, distinct participant JIDs to the existing
+single-use CLI approval gate. No phone/LID conversion occurs. The pinned
+`groups.d.ts` declares `groupParticipantsUpdate` and its per-participant status
+results. Dispatch is single-attempt; timeouts and exceptions are ambiguous
+and never automatically retried. Returned statuses are matched only by exact
+observed JID; missing or duplicate results are null. The server remains
+authoritative on permissions and partial success. Offline verification:
+`bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
+`bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
+performed. Group creation, archive/unarchive, mute and separately authorized
+live mutation validation remain pending.
+
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
 

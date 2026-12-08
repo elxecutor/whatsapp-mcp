@@ -110,6 +110,24 @@ export class WhatsAppLifecycle {
     }
   }
 
+  canUpdateGroupParticipants(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.groupParticipantsUpdate === "function"
+    );
+  }
+
+  async updateGroupParticipants(
+    jid: string,
+    participants: string[],
+    action: "add" | "remove",
+  ): Promise<Array<{ status: string; jid: string | undefined }>> {
+    if (!this.canUpdateGroupParticipants() || !this.#socket?.groupParticipantsUpdate) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group participant updates are unavailable");
+    }
+    return this.#socket.groupParticipantsUpdate(jid, participants, action);
+  }
+
   async start(link = false): Promise<void> {
     if (this.#started) return;
     await this.#lock.acquire();

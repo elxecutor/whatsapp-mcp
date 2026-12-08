@@ -3,12 +3,14 @@ import { z } from "zod";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
+import { type GroupMutations, groupMutationActionSchema } from "../groups/mutations";
 import { MessagingMutations, mutationActionSchema } from "./mutations";
 
 export function registerMessagingMutations(
   server: McpServer,
   repository: WhatsAppRepository,
   lifecycle?: WhatsAppLifecycle,
+  groupMutations?: GroupMutations,
 ) {
   const service = new MessagingMutations(
     repository,
@@ -184,8 +186,11 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use messaging action, including deletion. Requires the exact original action.",
-      inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
+        "Consume a locally approved single-use messaging or group action. Requires the exact original action.",
+      inputSchema: {
+        approvalId: z.string().uuid(),
+        action: z.union([mutationActionSchema, groupMutationActionSchema]),
+      },
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -195,6 +200,10 @@ export function registerMessagingMutations(
     },
     async (args) => {
       try {
+        if (args.action.action === "add_members" || args.action.action === "remove_members") {
+          if (!groupMutations) throw new Error("Group mutations unavailable");
+          return okResult(await groupMutations.execute(args.approvalId, args.action));
+        }
         return okResult(await service.execute(args.approvalId, args.action));
       } catch (error) {
         return errorResult(error);

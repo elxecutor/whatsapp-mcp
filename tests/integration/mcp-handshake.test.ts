@@ -102,6 +102,11 @@ describe("MCP stdio handshake", () => {
           true,
         );
       }
+      for (const name of ["prepare_add_members", "prepare_remove_members"]) {
+        const tool = listed.tools.find((entry) => entry.name === name);
+        expect(tool?.annotations?.readOnlyHint).toBe(false);
+        expect(tool?.annotations?.destructiveHint).toBe(true);
+      }
       expect(listed.tools.some((tool) => tool.name === "approve")).toBe(false);
       const absentQuote = await client.callTool({
         name: "prepare_reply",

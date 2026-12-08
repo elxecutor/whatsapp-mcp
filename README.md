@@ -31,7 +31,11 @@ text is untrusted. `list_groups` lists locally synced group chats; `get_group`
 and `list_group_members` fetch current metadata only for locally observed groups.
 Member pagination requires an unchanged metadata snapshot. Group listing, metadata
 and two member pages were exercised read-only against the authorized test group;
-contact live verification and group mutations remain pending.
+contact live verification remains pending. Adding or removing group members can
+be prepared for a locally observed group (up to 10 explicit IDs) and requires
+the existing single-use local CLI approval. These actions are offline-tested
+only; check per-member server statuses and never retry an ambiguous outcome
+automatically. Group creation, archive/unarchive and mute are not implemented.
 
 ## Requirements
 
