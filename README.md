@@ -12,7 +12,8 @@ SQLite FTS5.
 > send was submitted live and the user reported receipt; a protocol delivery
 > receipt was not independently confirmed. One quoted reply was submitted live;
 > the user confirmed receipt and quote rendering. One approved reaction was
-> submitted and the user confirmed it appeared. One forward of an own message
+> submitted and the user confirmed it appeared; a separately approved removal
+> was also user-confirmed. One forward of an own message
 > arrived without a forwarded label, as the user reported; a separately approved
 > incoming-message forward arrived with the label. One edit was submitted and
 > the user confirmed the edited text and label. One delete-for-me was confirmed

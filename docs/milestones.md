@@ -297,7 +297,9 @@ once; `get_message` observed its outgoing record as `PENDING` (1), with private
 protocol fields redacted. The user subsequently confirmed receipt and rendering
 as a quote; protocol delivery and read receipts were not independently confirmed.
 A separately approved reaction was submitted once, and the user confirmed it
-appeared on the original message; a protocol delivery receipt was not observed.
+appeared on the original message. A separately approved removal was submitted
+once, and the user confirmed it disappeared; a protocol delivery receipt was
+not observed.
 A separately approved forward of an own message was submitted once; the user
 reported it arrived without a forwarded label. The pinned Baileys
 `generateForwardMessageContent` intentionally omits that label for own messages
@@ -311,8 +313,8 @@ and remained in the recipient's chat. A separately approved delete-for-everyone
 was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
-This milestone remains in progress: reaction removal and other supported variants
-have not been separately validated live, and the documented restrictions remain.
+This milestone remains in progress: other supported variants have not been
+separately validated live, and the documented restrictions remain.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored
