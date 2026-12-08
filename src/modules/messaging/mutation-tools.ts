@@ -21,6 +21,34 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
+    "prepare_forward",
+    {
+      description:
+        "Prepare an ordinary text forward from an exact locally synced source snapshot to one recipient. No message is sent.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        sourceChat: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareForward(args.recipient, args.sourceChat, args.messageId, args.participant),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
     "prepare_reply",
     {
       description:
@@ -73,7 +101,7 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use text send or reply and submit it once. Requires the exact original action.",
+        "Consume a locally approved single-use text send, reply, or ordinary text forward. Requires the exact original action.",
       inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
       annotations: {
         readOnlyHint: false,
@@ -90,7 +118,7 @@ export function registerMessagingMutations(
       }
     },
   );
-  for (const name of ["prepare_forward", "prepare_edit", "prepare_delete", "prepare_reaction"]) {
+  for (const name of ["prepare_edit", "prepare_delete", "prepare_reaction"]) {
     server.registerTool(
       name,
       {

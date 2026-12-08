@@ -112,7 +112,22 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      const unsupported = await client.callTool({ name: "prepare_forward", arguments: {} });
+      expect(listed.tools.some((tool) => tool.name === "prepare_forward")).toBe(true);
+      const absentForward = await client.callTool({
+        name: "prepare_forward",
+        arguments: {
+          recipient: "789@s.whatsapp.net",
+          sourceChat: "456@s.whatsapp.net",
+          messageId: "absent",
+        },
+      });
+      expect(absentForward.isError).toBe(true);
+      const forwardContent = (absentForward as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(forwardContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      const unsupported = await client.callTool({ name: "prepare_edit", arguments: {} });
       expect(unsupported.isError).toBe(true);
       const unsupportedContent = (unsupported as { content?: Array<{ text?: string }> }).content;
       expect(JSON.parse(unsupportedContent?.[0]?.text ?? "{}")).toMatchObject({

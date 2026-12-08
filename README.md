@@ -8,7 +8,8 @@ SQLite FTS5.
 > connection ownership, event ingestion and read-only connection status are
 > implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
 > Read-only chat/message tools are available for synced data. Approved text sends
-> and quoted replies have offline tests but have not been verified live; other message mutations,
+> quoted replies and ordinary-text forwards have offline tests but have not been
+> verified live; other message mutations,
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
@@ -76,9 +77,11 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 
-The `prepare_send_message` and `prepare_reply` MCP tools create pending requests
-without sending. Replies bind a snapshot of the locally synced message; edited,
-deleted, unavailable, or oversized quoted messages are rejected.
+The `prepare_send_message`, `prepare_reply`, and `prepare_forward` MCP tools
+create pending requests without sending. Replies and forwards bind a snapshot of
+the locally synced source; edited, deleted, unavailable, or oversized sources
+are rejected. Forwarding is currently restricted to ordinary text: media,
+view-once, disappearing and wrapped messages are unsupported.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
 action. This path has **not been tested live**. A timeout or send error yields

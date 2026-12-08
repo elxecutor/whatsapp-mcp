@@ -104,6 +104,37 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("uses Baileys native forwarding content without changing the approved snapshot", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const source: WAMessage = {
+        key: { remoteJid: "source@s.whatsapp.net", id: "original", fromMe: false },
+        message: { conversation: "fixture" },
+      };
+      expect(await lifecycle.forwardMessage("destination@s.whatsapp.net", source)).toBe(
+        "fixture-sent",
+      );
+      expect(socket.sent).toEqual([
+        {
+          jid: "destination@s.whatsapp.net",
+          content: { forward: source },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("passes exact quoted message and disables link previews when replying", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

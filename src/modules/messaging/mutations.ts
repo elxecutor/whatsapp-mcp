@@ -20,7 +20,7 @@ export const sendActionSchema = z.strictObject({
 });
 export type SendAction = z.infer<typeof sendActionSchema>;
 const messageIdSchema = z.string().min(1).max(255);
-const quotedSnapshot = z
+const messageSnapshot = z
   .string()
   .min(2)
   .refine((v) => Buffer.byteLength(v, "utf8") <= 24_000);
@@ -31,18 +31,30 @@ export const replyActionSchema = z.strictObject({
     text: textSchema,
     messageId: messageIdSchema,
     participant: z.string().max(255),
-    quotedJson: quotedSnapshot,
+    quotedJson: messageSnapshot,
+  }),
+});
+export const forwardActionSchema = z.strictObject({
+  action: z.literal("forward"),
+  recipient: recipientSchema,
+  payload: z.strictObject({
+    sourceChat: recipientSchema,
+    messageId: messageIdSchema,
+    participant: z.string().max(255),
+    sourceJson: messageSnapshot,
   }),
 });
 export const mutationActionSchema = z.discriminatedUnion("action", [
   sendActionSchema,
   replyActionSchema,
+  forwardActionSchema,
 ]);
 
 export interface TextSender {
   canSend(): boolean;
   sendText(recipient: string, text: string): Promise<string | undefined>;
   sendReply?(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined>;
+  forwardMessage?(recipient: string, source: WAMessage): Promise<string | undefined>;
 }
 
 export class MessagingMutations {
@@ -71,8 +83,8 @@ export class MessagingMutations {
     };
   }
 
-  private quote(
-    recipient: string,
+  private sourceMessage(
+    sourceChat: string,
     id: string,
     participant: string,
   ): { json: string; message: WAMessage } {
@@ -81,28 +93,28 @@ export class MessagingMutations {
         `SELECT message_json, tombstone_scope, from_me FROM messages
        WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?`,
       )
-      .get(this.repo.accountId, recipient, id, participant) as {
+      .get(this.repo.accountId, sourceChat, id, participant) as {
       message_json: string | null;
       tombstone_scope: string | null;
       from_me: number;
     } | null;
     if (!row || row.tombstone_scope || !row.message_json) {
-      throw new AppError(ERROR_CODES.NOT_FOUND, "Quoted message is not available in local data");
+      throw new AppError(ERROR_CODES.NOT_FOUND, "Source message is not available in local data");
     }
     if (Buffer.byteLength(row.message_json, "utf8") > 24_000) {
-      throw new AppError(ERROR_CODES.UNSUPPORTED, "Quoted message is too large to approve safely");
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Source message is too large to approve safely");
     }
     let message: WAMessage;
     try {
       message = JSON.parse(row.message_json, BufferJSON.reviver) as WAMessage;
     } catch {
-      throw new AppError(ERROR_CODES.UNAVAILABLE, "Quoted message is malformed");
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Source message is malformed");
     }
     if (
       !message ||
       typeof message !== "object" ||
       !message.key ||
-      message.key.remoteJid !== recipient ||
+      message.key.remoteJid !== sourceChat ||
       message.key.id !== id ||
       (message.key.participant ?? "") !== participant ||
       typeof message.key.fromMe !== "boolean" ||
@@ -112,7 +124,7 @@ export class MessagingMutations {
     ) {
       throw new AppError(
         ERROR_CODES.UNSUPPORTED,
-        "Quoted message lacks a consistent message key or content",
+        "Source message lacks a consistent message key or content",
       );
     }
     return { json: row.message_json, message };
@@ -130,7 +142,7 @@ export class MessagingMutations {
       .safeParse({ recipient, text, messageId, participant });
     if (!reference.success)
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid reply reference or text");
-    const quoted = this.quote(recipient, messageId, participant);
+    const quoted = this.sourceMessage(recipient, messageId, participant);
     const action = replyActionSchema.parse({
       action: "reply",
       recipient,
@@ -145,9 +157,64 @@ export class MessagingMutations {
     };
   }
 
+  private validateForwardSource(message: WAMessage): void {
+    // Do not unwrap view-once, ephemeral or other message envelopes. Only
+    // ordinary text is supported until other forward types are verified.
+    if (message.key.isViewOnce) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "View-once messages cannot be forwarded");
+    }
+    const content = message.message;
+    if (!content || typeof content !== "object") {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Source message has no forwardable text");
+    }
+    const keys = Object.keys(content);
+    const context = content.extendedTextMessage?.contextInfo;
+    if (context?.expiration || context?.ephemeralSettingTimestamp) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Disappearing messages cannot be forwarded");
+    }
+    const ordinaryText =
+      keys.length === 1 &&
+      ((keys[0] === "conversation" && typeof content.conversation === "string") ||
+        (keys[0] === "extendedTextMessage" &&
+          typeof content.extendedTextMessage?.text === "string"));
+    if (!ordinaryText) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Only ordinary text messages can be forwarded");
+    }
+  }
+
+  prepareForward(recipient: string, sourceChat: string, messageId: string, participant = "") {
+    const reference = z
+      .strictObject({
+        recipient: recipientSchema,
+        sourceChat: recipientSchema,
+        messageId: messageIdSchema,
+        participant: z.string().max(255),
+      })
+      .safeParse({ recipient, sourceChat, messageId, participant });
+    if (!reference.success)
+      throw new AppError(
+        ERROR_CODES.INVALID_INPUT,
+        "Invalid forward recipient or source reference",
+      );
+    const source = this.sourceMessage(sourceChat, messageId, participant);
+    this.validateForwardSource(source.message);
+    const action = forwardActionSchema.parse({
+      action: "forward",
+      recipient,
+      payload: { sourceChat, messageId, participant, sourceJson: source.json },
+    });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        "Review the exact recipient and source snapshot in the local CLI; preparation does not send.",
+    };
+  }
+
   private outcome(
     id: string,
-    action: "send_message" | "reply",
+    action: "send_message" | "reply" | "forward",
     event: "submitted" | "ambiguous",
   ): void {
     this.repo.db
@@ -162,11 +229,11 @@ export class MessagingMutations {
     if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid messaging action");
     if (!this.sender.canSend())
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
-    let quote: WAMessage | undefined;
+    let source: WAMessage | undefined;
     if (parsed.data.action === "reply") {
       if (!this.sender.sendReply)
         throw new AppError(ERROR_CODES.UNAVAILABLE, "Reply dispatch is unavailable");
-      const snapshot = this.quote(
+      const snapshot = this.sourceMessage(
         parsed.data.recipient,
         parsed.data.payload.messageId,
         parsed.data.payload.participant,
@@ -177,7 +244,23 @@ export class MessagingMutations {
           "Quoted message changed since preparation",
         );
       }
-      quote = snapshot.message;
+      source = snapshot.message;
+    } else if (parsed.data.action === "forward") {
+      if (!this.sender.forwardMessage)
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Forward dispatch is unavailable");
+      const snapshot = this.sourceMessage(
+        parsed.data.payload.sourceChat,
+        parsed.data.payload.messageId,
+        parsed.data.payload.participant,
+      );
+      this.validateForwardSource(snapshot.message);
+      if (snapshot.json !== parsed.data.payload.sourceJson) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Forward source changed since preparation",
+        );
+      }
+      source = snapshot.message;
     }
     // The transaction commits before dispatch: even a process crash cannot cause an automatic retry.
     const approved = this.gate.consume(id, parsed.data);
@@ -186,8 +269,11 @@ export class MessagingMutations {
     try {
       let dispatch: Promise<string | undefined>;
       if (action.action === "reply") {
-        if (!this.sender.sendReply || !quote) throw new Error("Reply dispatch unavailable");
-        dispatch = this.sender.sendReply(action.recipient, action.payload.text, quote);
+        if (!this.sender.sendReply || !source) throw new Error("Reply dispatch unavailable");
+        dispatch = this.sender.sendReply(action.recipient, action.payload.text, source);
+      } else if (action.action === "forward") {
+        if (!this.sender.forwardMessage || !source) throw new Error("Forward dispatch unavailable");
+        dispatch = this.sender.forwardMessage(action.recipient, source);
       } else {
         dispatch = this.sender.sendText(action.recipient, action.payload.text);
       }
