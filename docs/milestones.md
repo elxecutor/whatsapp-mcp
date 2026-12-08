@@ -408,8 +408,14 @@ verified notification.
 The implementation now retains bounded unmatched server JID/status pairs without
 inferring that they are aliases of a requested participant; raw nodes remain
 withheld. Offline regression: `bun test` (131 passed, 742 assertions), plus
-typecheck, lint and MCP smoke test. No retry was sent. Live remove, creation,
-archive/unarchive and mute validation remain pending.
+typecheck, lint and MCP smoke test. No retry was sent.
+
+Live remove test: a separately authorized and CLI-approved removal was
+submitted once for that member's explicitly observed group participant ID.
+The tool returned `AMBIGUOUS_SEND`; the cause and remote outcome were not
+established. A subsequent partial live member read still showed that participant.
+No retry was sent. Successful live remove, creation, archive/unarchive and mute
+validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
