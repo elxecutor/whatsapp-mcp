@@ -252,8 +252,16 @@ not be missing, in the future, or at least 15 minutes old, both at preparation
 and immediately before dispatch. This conservative local check follows
 [Meta's 2023 announcement](https://about.fb.com/news/2023/05/edit-whatsapp-messages/);
 the server remains authoritative and system clock skew can cause rejection.
+`prepare_delete` binds the exact source and an explicit `local` or `everyone`
+scope. Local uses Baileys `chatModify({ deleteForMe })`, does not request media
+deletion, and is limited to one-to-one chats because the upstream patch index
+does not encode the group participant. A successful local patch results in a
+local tombstone. Everyone uses Baileys revoke, is limited to the account's own
+messages, and has a conservative one-hour application cutoff checked twice; that
+cutoff is not asserted to be WhatsApp's actual time limit. Server acceptance
+and deletion from recipient devices are not established by submission.
 `execute_approved_action` consumes the exact approved action before dispatching
-one message, reply, forward, reaction or edit.
+one message, reply, forward, reaction, edit or deletion.
 A timeout, upstream exception, missing message ID, or outcome
 audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
 call means submitted, not delivered. Link previews are disabled.
@@ -261,12 +269,13 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (83 passed, 362 assertions), and
+`bun install --frozen-lockfile`, `bun test` (92 passed, 429 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
-ambiguous errors/timeouts, including quoted replies, forwards, reactions and edits.
-Delete preparation currently returns structured `UNSUPPORTED` rather than
-substituting an action. Bounded message content and all live mutation tests
-remain outstanding. This milestone is not verified.
+ambiguous errors/timeouts, including quoted replies, forwards, reactions,
+edits and both deletion scopes. The offline tests verify the pinned Baileys
+patch and revoke shapes but not live server behavior or local timestamp units.
+Bounded message content and all live mutation tests remain outstanding.
+This milestone is not verified.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

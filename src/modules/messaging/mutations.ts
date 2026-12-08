@@ -76,12 +76,27 @@ export const editActionSchema = z.strictObject({
     text: textSchema,
   }),
 });
+const deleteBase = {
+  messageId: messageIdSchema,
+  participant: z.string().max(255),
+  originalJson: messageSnapshot,
+  originalTimestampMs: z.number().int().positive().safe(),
+};
+export const deleteActionSchema = z.strictObject({
+  action: z.literal("delete"),
+  recipient: recipientSchema,
+  payload: z.discriminatedUnion("scope", [
+    z.strictObject({ ...deleteBase, scope: z.literal("local"), deleteMedia: z.literal(false) }),
+    z.strictObject({ ...deleteBase, scope: z.literal("everyone") }),
+  ]),
+});
 export const mutationActionSchema = z.discriminatedUnion("action", [
   sendActionSchema,
   replyActionSchema,
   forwardActionSchema,
   reactionActionSchema,
   editActionSchema,
+  deleteActionSchema,
 ]);
 
 export interface TextSender {
@@ -91,6 +106,9 @@ export interface TextSender {
   forwardMessage?(recipient: string, source: WAMessage): Promise<string | undefined>;
   sendReaction?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
   editText?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
+  canDeleteForMe?(): boolean;
+  deleteForMe?(recipient: string, key: WAMessageKey, timestampSeconds: number): Promise<void>;
+  deleteForEveryone?(recipient: string, key: WAMessageKey): Promise<string | undefined>;
 }
 
 export class MessagingMutations {
@@ -353,6 +371,18 @@ export class MessagingMutations {
         "Only outgoing text without additional message metadata can be edited",
       );
 
+    const timestampMs = this.verifiedTimestamp(source);
+    if (this.now() - timestampMs >= 15 * 60_000) {
+      throw new AppError(
+        ERROR_CODES.EDIT_WINDOW_EXPIRED,
+        "The local 15-minute edit window has expired",
+      );
+    }
+    return { ...source, timestampMs };
+  }
+
+  /** Check the stored UTC timestamp against the original message snapshot. */
+  private verifiedTimestamp(source: { message: WAMessage; timestampMs: number | null }): number {
     const raw: unknown = source.message.messageTimestamp;
     const seconds =
       typeof raw === "number"
@@ -379,13 +409,7 @@ export class MessagingMutations {
         "Original message timestamp is missing, inconsistent, or in the future",
       );
     }
-    if (this.now() - timestampMs >= 15 * 60_000) {
-      throw new AppError(
-        ERROR_CODES.EDIT_WINDOW_EXPIRED,
-        "The local 15-minute edit window has expired",
-      );
-    }
-    return { ...source, timestampMs };
+    return timestampMs;
   }
 
   prepareEdit(recipient: string, messageId: string, participant: string, text: string) {
@@ -420,10 +444,91 @@ export class MessagingMutations {
     };
   }
 
+  private deletableSource(
+    recipient: string,
+    messageId: string,
+    participant: string,
+    scope: "local" | "everyone",
+  ) {
+    // Baileys' deleteForMe app-state index does not encode the group
+    // participant. Do not guess which incoming group message it targets.
+    if (scope === "local" && recipient.endsWith("@g.us")) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Local group message deletion is not verified");
+    }
+    const source = this.sourceMessage(recipient, messageId, participant);
+    if (scope === "everyone" && source.message.key.fromMe !== true) {
+      throw new AppError(
+        ERROR_CODES.PERMISSION_DENIED,
+        "Only your own messages can be revoked for everyone",
+      );
+    }
+    const timestampMs = this.verifiedTimestamp(source);
+    if (timestampMs % 1000 !== 0) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Message timestamp cannot be represented as whole seconds",
+      );
+    }
+    // This is a conservative application cutoff, not a claim about
+    // WhatsApp's current server-side window. The server remains authoritative.
+    if (scope === "everyone" && this.now() - timestampMs >= 60 * 60_000) {
+      throw new AppError(
+        ERROR_CODES.DELETE_WINDOW_EXPIRED,
+        "The local one-hour revoke cutoff has expired",
+      );
+    }
+    return { ...source, timestampMs };
+  }
+
+  prepareDelete(
+    recipient: string,
+    messageId: string,
+    participant: string,
+    scope: "local" | "everyone",
+  ) {
+    const parsed = z
+      .strictObject({
+        recipient: recipientSchema,
+        messageId: messageIdSchema,
+        participant: z.string().max(255),
+        scope: z.enum(["local", "everyone"]),
+      })
+      .safeParse({ recipient, messageId, participant, scope });
+    if (!parsed.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid deletion scope or message reference");
+    const source = this.deletableSource(recipient, messageId, participant, scope);
+    const base = {
+      messageId,
+      participant,
+      originalJson: source.json,
+      originalTimestampMs: source.timestampMs,
+    };
+    const payload =
+      scope === "local"
+        ? { ...base, scope: "local" as const, deleteMedia: false as const }
+        : { ...base, scope: "everyone" as const };
+    const action = deleteActionSchema.parse({ action: "delete", recipient, payload });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        scope === "local"
+          ? "Review delete-for-me in the local CLI. Media files are not requested for deletion."
+          : "Review revoke-for-everyone in the local CLI. Other recipients may already have retained the message.",
+    };
+  }
+
   private outcome(
     id: string,
-    action: "send_message" | "reply" | "forward" | "reaction" | "edit",
-    event: "submitted" | "ambiguous",
+    action: "send_message" | "reply" | "forward" | "reaction" | "edit" | "delete",
+    event:
+      | "submitted"
+      | "ambiguous"
+      | "submitted_local"
+      | "submitted_everyone"
+      | "ambiguous_local"
+      | "ambiguous_everyone",
   ): void {
     this.repo.db
       .query(
@@ -506,19 +611,51 @@ export class MessagingMutations {
         );
       }
       source = snapshot.message;
+    } else if (parsed.data.action === "delete") {
+      const payload = parsed.data.payload;
+      if (
+        payload.scope === "local" &&
+        (!this.sender.deleteForMe || !this.sender.canDeleteForMe?.())
+      ) {
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Delete-for-me dispatch is unavailable");
+      }
+      if (payload.scope === "everyone" && !this.sender.deleteForEveryone) {
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Revoke dispatch is unavailable");
+      }
+      const snapshot = this.deletableSource(
+        parsed.data.recipient,
+        payload.messageId,
+        payload.participant,
+        payload.scope,
+      );
+      if (
+        snapshot.json !== payload.originalJson ||
+        snapshot.timestampMs !== payload.originalTimestampMs
+      ) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Deletion target changed since preparation",
+        );
+      }
+      source = snapshot.message;
     }
     // The transaction commits before dispatch: even a process crash cannot cause an automatic retry.
     const approved = this.gate.consume(id, parsed.data);
     const action = mutationActionSchema.parse(approved);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      let dispatch: Promise<string | undefined>;
+      type Receipt = { kind: "message"; messageId: string | undefined } | { kind: "local-delete" };
+      let dispatch: Promise<Receipt>;
+      const messageReceipt = (promise: Promise<string | undefined>): Promise<Receipt> =>
+        promise.then((messageId) => ({ kind: "message", messageId }));
       if (action.action === "reply") {
         if (!this.sender.sendReply || !source) throw new Error("Reply dispatch unavailable");
-        dispatch = this.sender.sendReply(action.recipient, action.payload.text, source);
+        dispatch = messageReceipt(
+          this.sender.sendReply(action.recipient, action.payload.text, source),
+        );
       } else if (action.action === "forward") {
         if (!this.sender.forwardMessage || !source) throw new Error("Forward dispatch unavailable");
-        dispatch = this.sender.forwardMessage(action.recipient, source);
+        dispatch = messageReceipt(this.sender.forwardMessage(action.recipient, source));
       } else if (action.action === "reaction") {
         if (!this.sender.sendReaction) throw new Error("Reaction dispatch unavailable");
         const { remoteJid, id: messageId, fromMe, participant } = action.payload.key;
@@ -528,36 +665,71 @@ export class MessagingMutations {
           fromMe,
           ...(participant === null ? {} : { participant }),
         };
-        dispatch = this.sender.sendReaction(action.recipient, key, action.payload.text);
+        dispatch = messageReceipt(
+          this.sender.sendReaction(action.recipient, key, action.payload.text),
+        );
       } else if (action.action === "edit") {
         if (!this.sender.editText || !source) throw new Error("Edit dispatch unavailable");
-        dispatch = this.sender.editText(action.recipient, source.key, action.payload.text);
+        dispatch = messageReceipt(
+          this.sender.editText(action.recipient, source.key, action.payload.text),
+        );
+      } else if (action.action === "delete") {
+        if (!source) throw new Error("Deletion target unavailable");
+        if (action.payload.scope === "local") {
+          if (!this.sender.deleteForMe) throw new Error("Delete-for-me dispatch unavailable");
+          dispatch = this.sender
+            .deleteForMe(action.recipient, source.key, action.payload.originalTimestampMs / 1000)
+            .then(() => ({ kind: "local-delete" as const }));
+        } else {
+          if (!this.sender.deleteForEveryone) throw new Error("Revoke dispatch unavailable");
+          dispatch = messageReceipt(this.sender.deleteForEveryone(action.recipient, source.key));
+        }
       } else {
-        dispatch = this.sender.sendText(action.recipient, action.payload.text);
+        dispatch = messageReceipt(this.sender.sendText(action.recipient, action.payload.text));
       }
-      const messageId = await Promise.race([
+      const receipt = await Promise.race([
         dispatch,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
         }),
       ]);
-      if (!messageId) throw new Error("send returned no message ID");
-      this.outcome(id, action.action, "submitted");
+      if (receipt.kind === "message" && !receipt.messageId)
+        throw new Error("send returned no message ID");
+      if (receipt.kind === "local-delete") {
+        if (action.action !== "delete" || !source)
+          throw new Error("Invalid local deletion receipt");
+        this.repo.tombstoneMessage({ ...source.key }, "local");
+      }
+      this.outcome(
+        id,
+        action.action,
+        action.action === "delete" ? `submitted_${action.payload.scope}` : "submitted",
+      );
       return {
         status: "submitted",
-        messageId,
+        ...(receipt.kind === "message" ? { messageId: receipt.messageId } : {}),
+        ...(action.action === "delete" ? { deletionScope: action.payload.scope } : {}),
         delivery: "unknown",
-        warning: "Submission does not establish delivery or read status.",
+        warning:
+          action.action === "delete"
+            ? action.payload.scope === "local"
+              ? "Delete-for-me patch was accepted; no deletion of media files or recipient copies is claimed."
+              : "Revoke was submitted; deletion from recipient devices is not confirmed."
+            : "Submission does not establish delivery or read status.",
       };
     } catch {
       try {
-        this.outcome(id, action.action, "ambiguous");
+        this.outcome(
+          id,
+          action.action,
+          action.action === "delete" ? `ambiguous_${action.payload.scope}` : "ambiguous",
+        );
       } catch {
         /* Consumed remains durable if audit fails. */
       }
       throw new AppError(
         ERROR_CODES.AMBIGUOUS_SEND,
-        "Send outcome is unknown. Do not retry automatically; inspect WhatsApp before taking further action.",
+        "Action outcome is unknown. Do not retry automatically; inspect WhatsApp before taking further action.",
       );
     } finally {
       if (timer !== undefined) clearTimeout(timer);

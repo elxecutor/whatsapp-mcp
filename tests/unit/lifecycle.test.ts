@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type {
   AnyMessageContent,
   AuthenticationState,
+  ChatModification,
   MiscMessageGenerationOptions,
   WAMessage,
 } from "@whiskeysockets/baileys";
@@ -41,6 +42,7 @@ class FakeSocket implements SocketAdapter {
   logoutCalls = 0;
   sent: Array<{ jid: string; content: AnyMessageContent; options?: MiscMessageGenerationOptions }> =
     [];
+  modifications: Array<{ jid: string; modification: ChatModification }> = [];
 
   emit(event: EventName, data: unknown): void {
     for (const listener of this.listeners.get(event) ?? []) listener(data as never);
@@ -66,6 +68,10 @@ class FakeSocket implements SocketAdapter {
   ): Promise<WAMessage> {
     this.sent.push({ jid, content, ...(options ? { options } : {}) });
     return { key: { remoteJid: jid, id: "fixture-sent", fromMe: true } };
+  }
+
+  async chatModify(modification: ChatModification, jid: string): Promise<void> {
+    this.modifications.push({ jid, modification });
   }
 }
 
@@ -104,6 +110,35 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("uses distinct Baileys operations for local deletion and revoke", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const key = { remoteJid: "chat@s.whatsapp.net", id: "original", fromMe: true };
+      expect(lifecycle.canDeleteForMe()).toBe(true);
+      await lifecycle.deleteForMe("chat@s.whatsapp.net", key, 1700000000);
+      expect(socket.modifications).toEqual([
+        {
+          jid: "chat@s.whatsapp.net",
+          modification: { deleteForMe: { key, timestamp: 1700000000, deleteMedia: false } },
+        },
+      ]);
+      expect(await lifecycle.deleteForEveryone("chat@s.whatsapp.net", key)).toBe("fixture-sent");
+      expect(socket.sent).toEqual([{ jid: "chat@s.whatsapp.net", content: { delete: key } }]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("passes the approved edit key and disables link preview fetch", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

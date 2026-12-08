@@ -360,6 +360,33 @@ export class WhatsAppLifecycle {
     return sent?.key.id ?? undefined;
   }
 
+  /** Account-scoped deletion uses Baileys app-state patch, not a revoke message. */
+  async deleteForMe(recipient: string, key: WAMessageKey, timestampSeconds: number): Promise<void> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp local deletion is unavailable");
+    }
+    await this.#socket.chatModify(
+      { deleteForMe: { key, timestamp: timestampSeconds, deleteMedia: false } },
+      recipient,
+    );
+  }
+
+  canDeleteForMe(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  /** A revoke is distinct from delete-for-me; the server decides whether it applies. */
+  async deleteForEveryone(recipient: string, key: WAMessageKey): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp deletion is unavailable");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { delete: key });
+    return sent?.key.id ?? undefined;
+  }
+
   canSend(): boolean {
     return (
       this.#options.repository.getConnectionState() === "open" &&

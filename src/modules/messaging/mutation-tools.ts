@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { AppError, ERROR_CODES } from "../../core/errors";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
@@ -18,6 +17,34 @@ export function registerMessagingMutations(
       sendText: async () => {
         throw new Error("No connection owner");
       },
+    },
+  );
+  server.registerTool(
+    "prepare_delete",
+    {
+      description:
+        "Prepare deletion with explicit local or everyone scope. Local group deletion and revoking others' messages are unsupported. No deletion occurs until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        scope: z.enum(["local", "everyone"]),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareDelete(args.recipient, args.messageId, args.participant, args.scope),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
     },
   );
   server.registerTool(
@@ -157,11 +184,11 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use text send, reply, text forward, reaction, or edit. Requires the exact original action.",
+        "Consume a locally approved single-use messaging action, including deletion. Requires the exact original action.",
       inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: true,
       },
@@ -174,20 +201,4 @@ export function registerMessagingMutations(
       }
     },
   );
-  for (const name of ["prepare_delete"]) {
-    server.registerTool(
-      name,
-      {
-        description: "Not implemented safely yet; returns UNSUPPORTED without modifying WhatsApp.",
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false,
-        },
-      },
-      async () =>
-        errorResult(new AppError(ERROR_CODES.UNSUPPORTED, `${name} is not implemented yet`)),
-    );
-  }
 }

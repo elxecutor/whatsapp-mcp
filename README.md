@@ -6,10 +6,11 @@ SQLite FTS5.
 
 > **Project status: Milestone 2 in progress.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
-> implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
-> Read-only chat/message tools are available for synced data. Approved text sends
-> quoted replies, ordinary-text forwards, reactions and text edits have offline tests but have not been
-> verified live; other message mutations,
+> implemented. QR linking, restart and message receipt were exercised with an
+> authorized test account; remote unlink remains unverified.
+> Read-only chat/message tools are available for synced data. Approved text sends,
+> quoted replies, ordinary-text forwards, reactions, text edits and scoped
+> deletions have offline tests but have not been verified live;
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
@@ -78,7 +79,7 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 requires confirmation (or explicit `--yes`).
 
 The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
-`prepare_reaction`, and `prepare_edit` MCP tools
+`prepare_reaction`, `prepare_edit`, and `prepare_delete` MCP tools
 create pending requests without sending. Replies and forwards bind a snapshot of
 the locally synced source; edited, deleted, unavailable, or oversized sources
 are rejected. Forwarding is currently restricted to ordinary text: media,
@@ -89,6 +90,12 @@ Edits are limited to your own locally observed plain text without extra message
 metadata. The original timestamp must be consistent and no more than 15 minutes
 old at both preparation and execution; an incorrect system clock can reject
 valid edits. WhatsApp may impose additional limits or reject an edit.
+Deletion requires an explicit `local` or `everyone` scope. Local deletion
+uses an account-scoped WhatsApp patch and does not request media deletion;
+group local deletion is unsupported. Everyone deletion is limited to your
+own messages and an application-defined one-hour cutoff. The cutoff is a
+conservative policy, **not** a statement of WhatsApp's current time limit.
+Submission does not prove recipients' copies were removed.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
 action. This path has **not been tested live**. A timeout or send error yields
