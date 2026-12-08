@@ -308,4 +308,20 @@ export class WhatsAppLifecycle {
       syncCoverage: this.#options.repository.listSyncCoverage(),
     };
   }
+
+  /** Does not reconnect, retry, fetch previews, or return message contents. */
+  async sendText(recipient: string, text: string): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
+  canSend(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.sendMessage === "function"
+    );
+  }
 }

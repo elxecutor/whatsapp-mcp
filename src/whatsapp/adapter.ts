@@ -1,4 +1,9 @@
-import makeWASocket, { type AuthenticationState } from "@whiskeysockets/baileys";
+import makeWASocket, {
+  type AnyMessageContent,
+  type AuthenticationState,
+  type MiscMessageGenerationOptions,
+  type WAMessage,
+} from "@whiskeysockets/baileys";
 import { silentBaileysLogger } from "./baileys-logger";
 
 export interface SocketEvents {
@@ -23,6 +28,11 @@ export interface SocketAdapter {
   end(error?: Error): Promise<void> | void;
   logout(): Promise<void>;
   connect?(): Promise<void>;
+  sendMessage?(
+    jid: string,
+    content: AnyMessageContent,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage | undefined>;
 }
 
 export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;

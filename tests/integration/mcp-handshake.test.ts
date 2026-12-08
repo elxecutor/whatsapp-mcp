@@ -93,6 +93,17 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.ok).toBe(true);
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
+
+      expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
+      expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
+      expect(listed.tools.some((tool) => tool.name === "approve")).toBe(false);
+      const unsupported = await client.callTool({ name: "prepare_reply", arguments: {} });
+      expect(unsupported.isError).toBe(true);
+      const unsupportedContent = (unsupported as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(unsupportedContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "UNSUPPORTED" },
+      });
     } finally {
       await client.close();
     }

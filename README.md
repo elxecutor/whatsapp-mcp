@@ -7,7 +7,8 @@ SQLite FTS5.
 > **Project status: Milestone 2 in progress.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
 > implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
-> Read-only chat/message tools are available for synced data. Message mutations,
+> Read-only chat/message tools are available for synced data. Approved text sends
+> have offline tests but have not been verified live; other message mutations,
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
@@ -75,12 +76,14 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 
-The local approval gate can review a pending request with
-`bun run cli -- approve <request-id>` in an interactive terminal. The MCP
-preparation and execution tools are not implemented yet, so there is currently
-no supported way to create or execute a messaging action through MCP. Approval
-records contain sensitive payloads in local plaintext storage; audit entries
-contain metadata rather than message content.
+The `prepare_send_message` MCP tool creates a pending request without sending.
+Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
+then call `execute_approved_action` with the request ID and the exact prepared
+action. This path has **not been tested live**. A timeout or send error yields
+`AMBIGUOUS_SEND`: inspect WhatsApp before deciding what to do; the approval is
+spent and the server never automatically retries. Approval records contain
+sensitive payloads in local plaintext storage; audit entries contain metadata
+rather than message content.
 
 ## Configuration
 

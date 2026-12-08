@@ -225,7 +225,7 @@ Dependencies: Milestone 1.
 Plan: (1) implement and test scoped, paginated read-only messaging; (2) build
 transactional exact-bound, single-use approvals confirmed only by a local user;
 (3) add typed mutation adapter and rejection/replay/expiry/ambiguity tests;
-(4) perform separately authorized live tests. No mutation is implemented yet.
+(4) perform separately authorized live tests.
 
 Read-only implementation: `list_chats`, `get_chat`, `list_messages`,
 `get_message` and `list_unread` query local SQLite only. They include partial
@@ -236,16 +236,21 @@ The approval gate now has a SQLite migration, account-identity/action/recipient/
 payload/request/expiry binding, pending/approved/rejected/consumed states, and
 metadata-only audit records. `bun run cli -- approve <request-id>` requires an
 interactive terminal and explicit `APPROVE` or `REJECT`; no `--yes` bypass or MCP
-approval tool exists. The gate is not yet wired to preparation or execution
-tools, and spending an approval alone cannot send anything.
+approval tool exists. `prepare_send_message` creates a pending action;
+`execute_approved_action` consumes the exact approved action before dispatching
+one text message. A timeout, upstream exception, missing message ID, or outcome
+audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
+call means submitted, not delivered. Link previews are disabled.
 
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun test` (50 passed, 178 assertions), `bun install --frozen-lockfile`, and
-`bun run smoke:mcp` all passed. Mutation preparation and execution, handling
-ambiguous sends, bounded message content and live mutation tests remain
-outstanding. This milestone is not verified.
+`bun install --frozen-lockfile`, `bun test` (54 passed, 201 assertions), and
+`bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
+ambiguous errors/timeouts. Reply, forward, edit, delete,
+and reaction preparation currently return structured `UNSUPPORTED` rather than
+substituting an action. Bounded message content and all live mutation tests
+remain outstanding. This milestone is not verified.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

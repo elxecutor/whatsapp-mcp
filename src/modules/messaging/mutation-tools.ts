@@ -1,0 +1,87 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { AppError, ERROR_CODES } from "../../core/errors";
+import { errorResult, okResult } from "../../mcp/results";
+import type { WhatsAppRepository } from "../../storage/repository";
+import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
+import { MessagingMutations, sendActionSchema } from "./mutations";
+
+export function registerMessagingMutations(
+  server: McpServer,
+  repository: WhatsAppRepository,
+  lifecycle?: WhatsAppLifecycle,
+) {
+  const service = new MessagingMutations(
+    repository,
+    lifecycle ?? {
+      canSend: () => false,
+      sendText: async () => {
+        throw new Error("No connection owner");
+      },
+    },
+  );
+  server.registerTool(
+    "prepare_send_message",
+    {
+      description:
+        "Prepare, but do not send, a text message. Approval must be granted interactively through the local CLI.",
+      inputSchema: { recipient: z.string().max(255), text: z.string().max(4096) },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(service.prepareSend(args.recipient, args.text));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "execute_approved_action",
+    {
+      description:
+        "Consume a locally approved single-use text-send action and submit it once. Requires the exact original action.",
+      inputSchema: { approvalId: z.string().uuid(), action: sendActionSchema },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(await service.execute(args.approvalId, args.action));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  for (const name of [
+    "prepare_reply",
+    "prepare_forward",
+    "prepare_edit",
+    "prepare_delete",
+    "prepare_reaction",
+  ]) {
+    server.registerTool(
+      name,
+      {
+        description: "Not implemented safely yet; returns UNSUPPORTED without modifying WhatsApp.",
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async () =>
+        errorResult(new AppError(ERROR_CODES.UNSUPPORTED, `${name} is not implemented yet`)),
+    );
+  }
+}
