@@ -302,8 +302,9 @@ appeared on the original message; a protocol delivery receipt was not observed.
 A separately approved forward of an own message was submitted once; the user
 reported it arrived without a forwarded label. The pinned Baileys
 `generateForwardMessageContent` intentionally omits that label for own messages
-unless `force` is set; this implementation does not set it. No other forward
-scenario or protocol delivery receipt was verified.
+unless `force` is set; this implementation does not set it. A separately approved
+forward of an incoming contact message was submitted once; the user confirmed it
+arrived with a forwarded label. No protocol delivery receipt was verified.
 No recipient, message content, or message ID is recorded in this ledger. Live
 edit and both deletion scopes remain untested.
 This milestone is not verified.
