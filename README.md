@@ -14,7 +14,8 @@ SQLite FTS5.
 > the user confirmed receipt and quote rendering. One approved reaction was
 > submitted and the user confirmed it appeared. One forward of an own message
 > arrived without a forwarded label, as the user reported; a separately approved
-> incoming-message forward arrived with the label. Text edits and scoped deletions have offline
+> incoming-message forward arrived with the label. One edit was submitted and
+> the user confirmed the edited text and label. Scoped deletions have offline
 > tests but have not been verified live;
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and

@@ -304,16 +304,19 @@ reported it arrived without a forwarded label. The pinned Baileys
 `generateForwardMessageContent` intentionally omits that label for own messages
 unless `force` is set; this implementation does not set it. A separately approved
 forward of an incoming contact message was submitted once; the user confirmed it
-arrived with a forwarded label. No protocol delivery receipt was verified.
+arrived with a forwarded label. A separately approved edit was submitted once;
+the user confirmed the replacement text and edited label appeared. No protocol
+delivery receipt was verified.
 No recipient, message content, or message ID is recorded in this ledger. Live
-edit and both deletion scopes remain untested.
+deletion in both scopes remains untested.
 This milestone is not verified.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored
 snapshot. Ingestion now normalizes safe decimal strings and preserves the receiver
 when converting Long objects; offline tests pass. Existing missing timestamps
-are not automatically backfilled. The fix has not yet been verified live.
+are not automatically backfilled. A newly received outgoing test record passed
+the timestamp check and was successfully used for the user-confirmed live edit.
 
 Security finding during live reply preparation: the earlier implementation
 returned the raw quoted snapshot through MCP, including a per-message
