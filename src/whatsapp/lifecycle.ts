@@ -1,6 +1,7 @@
 import {
   type AuthenticationState,
   DisconnectReason,
+  type GroupMetadata,
   initAuthCreds,
   makeCacheableSignalKeyStore,
   type WAMessage,
@@ -89,6 +90,24 @@ export class WhatsAppLifecycle {
     this.#maxAttempts = options.maxReconnectAttempts ?? 8;
     this.#baseDelay = options.baseReconnectDelayMs ?? 1_000;
     this.#maxDelay = options.maxReconnectDelayMs ?? 60_000;
+  }
+
+  async getGroupMetadata(jid: string): Promise<GroupMetadata> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.groupMetadata) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group metadata connection is not available");
+    }
+    try {
+      return await this.#socket.groupMetadata(jid);
+    } catch (error) {
+      const code = statusCode(error);
+      if (code === 401 || code === 403) {
+        throw new AppError(ERROR_CODES.PERMISSION_DENIED, "Group metadata access was denied");
+      }
+      if (code === 404) throw new AppError(ERROR_CODES.NOT_FOUND, "Group metadata was not found");
+      if (code === 429)
+        throw new AppError(ERROR_CODES.RATE_LIMITED, "Group metadata was rate limited");
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group metadata could not be retrieved");
+    }
   }
 
   async start(link = false): Promise<void> {

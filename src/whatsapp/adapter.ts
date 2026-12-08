@@ -2,6 +2,7 @@ import makeWASocket, {
   type AnyMessageContent,
   type AuthenticationState,
   type ChatModification,
+  type GroupMetadata,
   type MiscMessageGenerationOptions,
   type WAMessage,
 } from "@whiskeysockets/baileys";
@@ -35,6 +36,7 @@ export interface SocketAdapter {
     options?: MiscMessageGenerationOptions,
   ): Promise<WAMessage | undefined>;
   chatModify?(mod: ChatModification, jid: string): Promise<void>;
+  groupMetadata?(jid: string): Promise<GroupMetadata>;
 }
 
 export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;

@@ -63,20 +63,20 @@ Status legend for **Upstream**:
 
 ## Contacts and groups (Milestone 3)
 
-| Operation                | Upstream mechanism                                        | Upstream      | Implementation              | Live verification | Notes                                                    |
-| ------------------------ | --------------------------------------------------------- | ------------- | --------------------------- | ----------------- | -------------------------------------------------------- |
-| `list_contacts`          | `contacts.upsert` / `contacts.update` events; local store | Partial       | local reads; offline tested | None              | No fetch-all address book API; coverage depends on sync. |
-| `search_contacts`        | Local literal search over synced contacts                 | Partial       | local reads; offline tested | None              | Parameterized substring search; no network lookup.       |
-| `get_contact`            | Exact local contact record                                | Partial       | local reads; offline tested | None              | Exact observed ID only; no inferred alias resolution.    |
-| `list_groups`            | `groupFetchAllParticipating()`                            | Supported     | not started (M3)            | None              | Returns participating groups only.                       |
-| `get_group`              | `groupMetadata(jid)`                                      | Supported     | not started (M3)            | None              | Fresh fetch can fail on permissions/network.             |
-| `list_group_members`     | `GroupMetadata.participants` with admin roles             | Supported     | not started (M3)            | None              | Roles: `admin`, `superadmin`, flags.                     |
-| `prepare_create_group`   | `groupCreate(subject, participants)`                      | Supported     | not started (M3)            | None              | Requires approval; server may reject.                    |
-| `prepare_add_members`    | `groupParticipantsUpdate(jid, participants, 'add')`       | Supported     | not started (M3)            | None              | Per-participant status codes must be surfaced.           |
-| `prepare_remove_members` | `groupParticipantsUpdate(jid, participants, 'remove')`    | Supported     | not started (M3)            | None              | Admin rules enforced server-side.                        |
-| `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`        | Supported     | not started (M3)            | None              | Requires last-message list.                              |
-| `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                     | Supported     | not started (M3)            | None              | Same.                                                    |
-| `prepare_mute_chat`      | `chatModify({ mute: timestamp                             | null }, jid)` | Supported                   | not started (M3)  | None                                                     | `null` unmutes; duration is caller-supplied. |
+| Operation                | Upstream mechanism                                        | Upstream      | Implementation              | Live verification                   | Notes                                                         |
+| ------------------------ | --------------------------------------------------------- | ------------- | --------------------------- | ----------------------------------- | ------------------------------------------------------------- |
+| `list_contacts`          | `contacts.upsert` / `contacts.update` events; local store | Partial       | local reads; offline tested | None                                | No fetch-all address book API; coverage depends on sync.      |
+| `search_contacts`        | Local literal search over synced contacts                 | Partial       | local reads; offline tested | None                                | Parameterized substring search; no network lookup.            |
+| `get_contact`            | Exact local contact record                                | Partial       | local reads; offline tested | None                                | Exact observed ID only; no inferred alias resolution.         |
+| `list_groups`            | Locally synced chats                                      | Partial       | local reads; offline tested | Authorized test group observed      | Locally observed group chats only; membership not guaranteed. |
+| `get_group`              | `groupMetadata(jid)`                                      | Supported     | live fetch; offline tested  | Test group subject matched          | Only locally observed groups; no invite codes returned.       |
+| `list_group_members`     | `GroupMetadata.participants` with admin roles             | Supported     | live fetch; offline tested  | Two distinct member pages retrieved | Snapshot-bound pagination; roles as observed.                 |
+| `prepare_create_group`   | `groupCreate(subject, participants)`                      | Supported     | not started (M3)            | None                                | Requires approval; server may reject.                         |
+| `prepare_add_members`    | `groupParticipantsUpdate(jid, participants, 'add')`       | Supported     | not started (M3)            | None                                | Per-participant status codes must be surfaced.                |
+| `prepare_remove_members` | `groupParticipantsUpdate(jid, participants, 'remove')`    | Supported     | not started (M3)            | None                                | Admin rules enforced server-side.                             |
+| `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`        | Supported     | not started (M3)            | None                                | Requires last-message list.                                   |
+| `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                     | Supported     | not started (M3)            | None                                | Same.                                                         |
+| `prepare_mute_chat`      | `chatModify({ mute: timestamp                             | null }, jid)` | Supported                   | not started (M3)                    | None                                                          | `null` unmutes; duration is caller-supplied. |
 
 ## Lexical search (Milestone 4)
 

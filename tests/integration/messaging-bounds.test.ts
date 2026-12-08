@@ -31,6 +31,7 @@ describe("bounded messaging over MCP stdio", () => {
     const repo = new WhatsAppRepository(db, "fixture");
     repo.setConnectionState("disconnected", "123@s.whatsapp.net");
     repo.saveContact({ id: "contact@lid", name: "Contact fixture" });
+    repo.saveChat({ id: "123@g.us", name: "Group fixture" });
     const secret = Buffer.from("integration-private-protocol-secret");
     for (let i = 0; i < 12; i++) {
       repo.saveMessage(
@@ -89,6 +90,14 @@ describe("bounded messaging over MCP stdio", () => {
         arguments: { id: "contact@lid" },
       });
       expect(contact.isError).toBeFalsy();
+      const groups = await client.callTool({ name: "list_groups", arguments: {} });
+      expect(groups.isError).toBeFalsy();
+      const groupsRaw = (groups as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(groupsRaw).toContain("Group fixture");
+      expect(groupsRaw).toContain('"partial":true');
+      const group = await client.callTool({ name: "get_group", arguments: { jid: "123@g.us" } });
+      const groupRaw = (group as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(groupRaw).toContain("UNAVAILABLE");
       const result = await client.callTool({
         name: "list_messages",
         arguments: {

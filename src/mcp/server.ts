@@ -3,6 +3,7 @@ import type { Config } from "../config";
 import type { Logger } from "../core/logger";
 import type { RuntimeInfo } from "../core/runtime";
 import { registerContactReads } from "../modules/contacts/tools";
+import { registerGroupReads } from "../modules/groups/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import type { WhatsAppRepository } from "../storage/repository";
@@ -52,6 +53,7 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerMessagingReads(server, deps.repository, deps.config.maxPageSize);
     registerMessagingMutations(server, deps.repository, deps.lifecycle);
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
+    registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
   }
 
   return server;

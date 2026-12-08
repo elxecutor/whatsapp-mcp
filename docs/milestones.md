@@ -365,8 +365,21 @@ parameterized matching. No phone/LID aliases are inferred. Oversized fields and
 IDs are omitted and results carry partial-data warnings. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (107 passed, 586 assertions),
 and `bun run smoke:mcp` passed. Contact types were checked against the pinned
-Baileys `lib/Types/Contact.d.ts`. Live contact reads, group tools, mutations,
-and the milestone gate remain pending.
+Baileys `lib/Types/Contact.d.ts`.
+
+Group reads now provide a locally synced `list_groups` and live `get_group` /
+`list_group_members` for groups already present in this account's local data.
+The pinned `GroupMetadata` and socket declarations define the data and method.
+Metadata is allowlisted; invite codes are withheld. Member pages re-fetch and
+bind a normalized snapshot hash; changed snapshots fail with `CONFLICT`.
+Member IDs and roles are returned as observed, without identity inference.
+Network failures, permission errors, malformed responses and timeouts fail closed.
+`bun run typecheck`, `bun run lint`, `bun test` (111 passed, 609 assertions),
+and `bun run smoke:mcp` passed. In a read-only live check against the authorized
+test group, its local listing and live subject matched; two one-member pages
+returned distinct members with partial-data warnings. No identifiers, member
+details or group settings were recorded in this ledger. Live contact reads,
+group mutations, and the milestone gate remain pending.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.

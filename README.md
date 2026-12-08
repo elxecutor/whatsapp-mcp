@@ -27,7 +27,11 @@ SQLite FTS5.
 Milestone 3 is in progress: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
 do not infer phone-number/LID mappings. Results can be incomplete and contact
-text is untrusted. Group tools and live contact verification remain pending.
+text is untrusted. `list_groups` lists locally synced group chats; `get_group`
+and `list_group_members` fetch current metadata only for locally observed groups.
+Member pagination requires an unchanged metadata snapshot. Group listing, metadata
+and two member pages were exercised read-only against the authorized test group;
+contact live verification and group mutations remain pending.
 
 ## Requirements
 

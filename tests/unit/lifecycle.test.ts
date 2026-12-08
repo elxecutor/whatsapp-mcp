@@ -28,6 +28,9 @@ type EventName =
   | "message-receipt.update";
 
 class FakeSocket implements SocketAdapter {
+  groupMetadata: NonNullable<SocketAdapter["groupMetadata"]> = async () => {
+    throw new Error("not configured");
+  };
   readonly listeners = new Map<EventName, Array<(data: never) => void>>();
   readonly ev: SocketEvents = {
     on: (event: EventName, listener: (data: never) => void) => {
@@ -110,6 +113,39 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("group metadata surfaces permission and rate errors without leaking upstream details", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "UNAVAILABLE",
+      });
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      socket.groupMetadata = async () => {
+        throw { output: { statusCode: 403 }, secret: "private" };
+      };
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+      socket.groupMetadata = async () => {
+        throw { output: { statusCode: 429 } };
+      };
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("uses distinct Baileys operations for local deletion and revoke", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];
