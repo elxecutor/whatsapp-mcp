@@ -37,6 +37,7 @@ export interface SocketAdapter {
   ): Promise<WAMessage | undefined>;
   chatModify?(mod: ChatModification, jid: string): Promise<void>;
   groupMetadata?(jid: string): Promise<GroupMetadata>;
+  groupCreate?(subject: string, participants: string[]): Promise<GroupMetadata>;
   groupParticipantsUpdate?(
     jid: string,
     participants: string[],

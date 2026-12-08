@@ -18,6 +18,90 @@ function setup(mutator: GroupParticipantMutator, timeout = 20) {
 }
 
 describe("approved group participant mutations", () => {
+  test("creation binds subject, account and participants, withholding returned private metadata", async () => {
+    let calls = 0;
+    const f = setup({
+      canUpdateGroupParticipants: () => true,
+      updateGroupParticipants: async () => [],
+      canCreateGroup: () => true,
+      createGroup: async (subject, members) => {
+        calls++;
+        expect(subject).toBe("fixture group");
+        expect(members).toEqual(["1@lid"]);
+        return {
+          id: "456@g.us",
+          owner: undefined,
+          subject,
+          participants: [],
+          inviteCode: "private-invite",
+        };
+      },
+    });
+    try {
+      const p = f.service.prepareCreate("fixture group", ["1@lid"]);
+      expect(p.action.recipient).toBe("123@s.whatsapp.net");
+      await expect(f.service.executeCreate(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_REQUIRED",
+      });
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      await expect(
+        f.service.executeCreate(p.approval.id, {
+          ...p.action,
+          payload: { ...p.action.payload, subject: "changed" },
+        }),
+      ).rejects.toMatchObject({ code: "APPROVAL_MISMATCH" });
+      const result = await f.service.executeCreate(p.approval.id, p.action);
+      expect(result).toMatchObject({ status: "submitted", groupId: "456@g.us" });
+      expect(JSON.stringify(result)).not.toContain("private-invite");
+      await expect(f.service.executeCreate(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_REPLAYED",
+      });
+      expect(calls).toBe(1);
+      expect(JSON.stringify(f.db.query("SELECT * FROM action_approval_audit").all())).not.toContain(
+        "fixture group",
+      );
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test("creation fails closed for invalid input, changed account, timeout and replay", async () => {
+    const f = setup(
+      {
+        canUpdateGroupParticipants: () => true,
+        updateGroupParticipants: async () => [],
+        canCreateGroup: () => true,
+        createGroup: async () => new Promise(() => {}),
+      },
+      5,
+    );
+    try {
+      expect(() => f.service.prepareCreate(" ", ["1@lid"])).toThrow(
+        expect.objectContaining({ code: "INVALID_INPUT" }),
+      );
+      expect(() => f.service.prepareCreate("x".repeat(101), ["1@lid"])).toThrow(
+        expect.objectContaining({ code: "INVALID_INPUT" }),
+      );
+      expect(() => f.service.prepareCreate("ok", ["1@lid", "1@lid"])).toThrow(
+        expect.objectContaining({ code: "INVALID_INPUT" }),
+      );
+      const p = f.service.prepareCreate("ok", ["1@lid"]);
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      f.repo.setConnectionState("open", "999@s.whatsapp.net");
+      await expect(f.service.executeCreate(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_MISMATCH",
+      });
+      f.repo.setConnectionState("open", "123@s.whatsapp.net");
+      await expect(f.service.executeCreate(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "AMBIGUOUS_SEND",
+      });
+      await expect(f.service.executeCreate(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_REPLAYED",
+      });
+    } finally {
+      f.db.close();
+    }
+  });
   for (const action of ["add_members", "remove_members"] as const) {
     test(`${action} binds group and exact participants, then consumes once`, async () => {
       const calls: unknown[] = [];

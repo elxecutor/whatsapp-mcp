@@ -102,7 +102,11 @@ describe("MCP stdio handshake", () => {
           true,
         );
       }
-      for (const name of ["prepare_add_members", "prepare_remove_members"]) {
+      for (const name of [
+        "prepare_add_members",
+        "prepare_remove_members",
+        "prepare_create_group",
+      ]) {
         const tool = listed.tools.find((entry) => entry.name === name);
         expect(tool?.annotations?.readOnlyHint).toBe(false);
         expect(tool?.annotations?.destructiveHint).toBe(true);

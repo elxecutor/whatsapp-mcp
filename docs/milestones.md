@@ -391,8 +391,17 @@ observed JID; missing or duplicate results are null. The server remains
 authoritative on permissions and partial success. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
 `bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
-performed. Group creation, archive/unarchive, mute and separately authorized
+performed. Archive/unarchive, mute and separately authorized
 live mutation validation remain pending.
+
+`prepare_create_group` binds the linked account, exact subject and participant
+IDs to a single-use approval. The returned group ID does not establish that all
+requested members joined; raw metadata and invite codes are withheld. Pinned
+Baileys `groups.d.ts` declares `groupCreate(subject, participants)` returning
+group metadata. Exceptions, timeouts and malformed responses remain ambiguous
+and are not retried. Offline verification: `bun run typecheck`, `bun run lint`,
+`bun test` (118 passed, 661 assertions), `bun run smoke:mcp`, and
+`git diff --check` passed. No live group was created.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.

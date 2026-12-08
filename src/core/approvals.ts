@@ -15,6 +15,7 @@ const actionSchema = z.enum([
   "reaction",
   "add_members",
   "remove_members",
+  "create_group",
 ]);
 // JIDs are accepted verbatim, not translated from phone numbers or mapped between LIDs and PNs.
 const recipientSchema = z

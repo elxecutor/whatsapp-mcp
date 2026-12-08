@@ -117,6 +117,20 @@ export class WhatsAppLifecycle {
     );
   }
 
+  canCreateGroup(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.groupCreate === "function"
+    );
+  }
+
+  async createGroup(subject: string, participants: string[]): Promise<GroupMetadata> {
+    if (!this.canCreateGroup() || !this.#socket?.groupCreate) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group creation is unavailable");
+    }
+    return this.#socket.groupCreate(subject, participants);
+  }
+
   async updateGroupParticipants(
     jid: string,
     participants: string[],

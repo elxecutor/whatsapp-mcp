@@ -1,3 +1,4 @@
+import type { GroupMetadata } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
@@ -19,6 +20,17 @@ export const groupMutationActionSchema = z.strictObject({
   payload: z.strictObject({ participants }),
 });
 export type GroupMutationAction = z.infer<typeof groupMutationActionSchema>;
+export const groupCreateActionSchema = z.strictObject({
+  action: z.literal("create_group"),
+  recipient: participant,
+  payload: z.strictObject({
+    subject: z
+      .string()
+      .min(1)
+      .refine((v) => v.trim().length > 0 && Buffer.byteLength(v, "utf8") <= 100),
+    participants,
+  }),
+});
 
 export interface GroupParticipantMutator {
   canUpdateGroupParticipants(): boolean;
@@ -27,6 +39,8 @@ export interface GroupParticipantMutator {
     participants: string[],
     action: "add" | "remove",
   ): Promise<Array<{ status: string; jid: string | undefined }>>;
+  canCreateGroup?(): boolean;
+  createGroup?(subject: string, participants: string[]): Promise<GroupMetadata>;
 }
 
 export class GroupMutations {
@@ -64,6 +78,68 @@ export class GroupMutations {
       instruction:
         "Review the exact group, action, and participant IDs locally; preparation does not change the group.",
     };
+  }
+
+  prepareCreate(subject: string, members: string[]) {
+    const identity = this.repo.getIdentity().meJid;
+    if (!identity)
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Linked account identity is unavailable");
+    const parsed = groupCreateActionSchema.safeParse({
+      action: "create_group",
+      recipient: identity,
+      payload: { subject, participants: members },
+    });
+    if (!parsed.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid group subject or participant IDs");
+    return {
+      approval: this.gate.prepare(parsed.data),
+      action: parsed.data,
+      instruction:
+        "Review the exact linked account, group subject and participant IDs locally; preparation creates nothing.",
+    };
+  }
+
+  async executeCreate(id: string, input: unknown) {
+    const parsed = groupCreateActionSchema.safeParse(input);
+    if (!parsed.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid group creation action");
+    if (parsed.data.recipient !== this.repo.getIdentity().meJid) {
+      throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Linked account changed");
+    }
+    if (!this.mutator?.canCreateGroup?.() || !this.mutator.createGroup) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group creation is unavailable");
+    }
+    const approved = groupCreateActionSchema.parse(this.gate.consume(id, parsed.data));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        this.mutator.createGroup(approved.payload.subject, approved.payload.participants),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
+        }),
+      ]);
+      if (!result || !group.safeParse(result.id).success)
+        throw new Error("invalid creation response");
+      this.audit(id, "create_group", "submitted");
+      return {
+        status: "submitted",
+        groupId: result.id,
+        warning:
+          "The returned group ID does not confirm every requested participant joined. Inspect group membership before further action.",
+      };
+    } catch {
+      try {
+        this.audit(id, "create_group", "ambiguous");
+      } catch {
+        /* approval remains consumed */
+      }
+      throw new AppError(
+        ERROR_CODES.AMBIGUOUS_SEND,
+        "Group creation outcome is unknown. Do not retry automatically; inspect WhatsApp first.",
+      );
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   async execute(id: string, input: unknown) {
@@ -122,7 +198,7 @@ export class GroupMutations {
     }
   }
 
-  private audit(id: string, action: GroupMutationAction["action"], event: string) {
+  private audit(id: string, action: GroupMutationAction["action"] | "create_group", event: string) {
     this.repo.db
       .query(
         "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",

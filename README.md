@@ -35,7 +35,9 @@ contact live verification remains pending. Adding or removing group members can
 be prepared for a locally observed group (up to 10 explicit IDs) and requires
 the existing single-use local CLI approval. These actions are offline-tested
 only; check per-member server statuses and never retry an ambiguous outcome
-automatically. Group creation, archive/unarchive and mute are not implemented.
+automatically. Group creation can likewise be prepared with an exact subject and
+participant IDs, but has only been tested offline. Archive/unarchive and mute
+are not implemented.
 
 ## Requirements
 
