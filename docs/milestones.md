@@ -415,6 +415,10 @@ submitted once for that member's explicitly observed group participant ID.
 The tool returned `AMBIGUOUS_SEND`; the cause and remote outcome were not
 established. A subsequent partial live member read still showed that participant,
 and the user confirmed the participant remained in WhatsApp.
+Afterwards a read-only metadata check matched the linked account's
+device-normalized observed ID to one group member with no admin role reported.
+This is consistent with a permission limitation but does not establish the
+cause of the earlier ambiguous outcome.
 No retry was sent. Successful live remove, creation, archive/unarchive and mute
 validation remain pending.
 
