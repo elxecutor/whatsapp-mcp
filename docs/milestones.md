@@ -292,14 +292,16 @@ local CLI approval, one text send was submitted once through MCP. The result
 returned a message ID, and `get_message` observed the matching outgoing record
 with status `PENDING` (1). The user subsequently reported that the message
 arrived; this is user-reported receipt, not a separately observed protocol
-delivery or read receipt. No recipient, message content, or message ID is
-recorded in this ledger. Live
-reply, forwarding, reaction, edit, and both deletion scopes remain untested.
+delivery or read receipt. A separate, user-approved quoted reply was submitted
+once; `get_message` observed its outgoing record as `PENDING` (1), with private
+protocol fields redacted. Reply delivery/read and actual rendering as a quote
+have not yet been confirmed. No recipient, message content, or message ID is
+recorded in this ledger. Live forwarding, reaction, edit, and both deletion scopes remain untested.
 This milestone is not verified.
 
 Security finding during live reply preparation: the earlier implementation
 returned the raw quoted snapshot through MCP, including a per-message
-cryptographic field. The reply was not sent. The resulting transcript cannot be
+cryptographic field. That request was not sent. The resulting transcript cannot be
 withdrawn by this agent and should not be shared. Reply preparation now returns
 only a snapshot hash and restricted text preview, message reads redact known
 private fields and binary data, legacy raw approvals are guarded, and other
