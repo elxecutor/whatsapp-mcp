@@ -21,6 +21,34 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
+    "prepare_edit",
+    {
+      description:
+        "Prepare an edit of an own, locally observed ordinary text message within the conservative 15-minute window. No edit is sent until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        text: z.string().min(1).max(4096),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareEdit(args.recipient, args.messageId, args.participant, args.text),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
     "prepare_reaction",
     {
       description:
@@ -129,7 +157,7 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use text send, reply, text forward, or reaction. Requires the exact original action.",
+        "Consume a locally approved single-use text send, reply, text forward, reaction, or edit. Requires the exact original action.",
       inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
       annotations: {
         readOnlyHint: false,
@@ -146,7 +174,7 @@ export function registerMessagingMutations(
       }
     },
   );
-  for (const name of ["prepare_edit", "prepare_delete"]) {
+  for (const name of ["prepare_delete"]) {
     server.registerTool(
       name,
       {

@@ -65,11 +65,23 @@ export const reactionActionSchema = z.strictObject({
   recipient: recipientSchema,
   payload: z.strictObject({ key: reactionKeySchema, text: reactionTextSchema }),
 });
+export const editActionSchema = z.strictObject({
+  action: z.literal("edit"),
+  recipient: recipientSchema,
+  payload: z.strictObject({
+    messageId: messageIdSchema,
+    participant: z.string().max(255),
+    originalJson: messageSnapshot,
+    originalTimestampMs: z.number().int().positive().safe(),
+    text: textSchema,
+  }),
+});
 export const mutationActionSchema = z.discriminatedUnion("action", [
   sendActionSchema,
   replyActionSchema,
   forwardActionSchema,
   reactionActionSchema,
+  editActionSchema,
 ]);
 
 export interface TextSender {
@@ -78,6 +90,7 @@ export interface TextSender {
   sendReply?(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined>;
   forwardMessage?(recipient: string, source: WAMessage): Promise<string | undefined>;
   sendReaction?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
+  editText?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
 }
 
 export class MessagingMutations {
@@ -86,8 +99,9 @@ export class MessagingMutations {
     private readonly repo: WhatsAppRepository,
     private readonly sender: TextSender,
     private readonly timeoutMs = 20_000,
+    private readonly now: () => number = Date.now,
   ) {
-    this.gate = new ApprovalGate(repo);
+    this.gate = new ApprovalGate(repo, now);
   }
 
   prepareSend(recipient: string, text: string) {
@@ -110,16 +124,17 @@ export class MessagingMutations {
     sourceChat: string,
     id: string,
     participant: string,
-  ): { json: string; message: WAMessage } {
+  ): { json: string; message: WAMessage; timestampMs: number | null } {
     const row = this.repo.db
       .query(
-        `SELECT message_json, tombstone_scope, from_me FROM messages
+        `SELECT message_json, tombstone_scope, from_me, timestamp_ms FROM messages
        WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?`,
       )
       .get(this.repo.accountId, sourceChat, id, participant) as {
       message_json: string | null;
       tombstone_scope: string | null;
       from_me: number;
+      timestamp_ms: number | null;
     } | null;
     if (!row || row.tombstone_scope || !row.message_json) {
       throw new AppError(ERROR_CODES.NOT_FOUND, "Source message is not available in local data");
@@ -150,7 +165,7 @@ export class MessagingMutations {
         "Source message lacks a consistent message key or content",
       );
     }
-    return { json: row.message_json, message };
+    return { json: row.message_json, message, timestampMs: row.timestamp_ms };
   }
 
   prepareReply(recipient: string, text: string, messageId: string, participant = "") {
@@ -312,16 +327,109 @@ export class MessagingMutations {
     };
   }
 
+  /** Fail closed if the original time or content cannot be verified locally.
+   * Meta documented a 15-minute edit limit:
+   * https://about.fb.com/news/2023/05/edit-whatsapp-messages/
+   * The server remains authoritative and can reject an otherwise eligible edit.
+   */
+  private editableSource(recipient: string, messageId: string, participant: string) {
+    const source = this.sourceMessage(recipient, messageId, participant);
+    if (source.message.key.fromMe !== true) {
+      throw new AppError(ERROR_CODES.PERMISSION_DENIED, "Only your own messages can be edited");
+    }
+    const content = source.message.message;
+    const keys = content ? Object.keys(content) : [];
+    const ordinaryText =
+      content &&
+      !source.message.key.isViewOnce &&
+      keys.length === 1 &&
+      ((keys[0] === "conversation" && typeof content.conversation === "string") ||
+        (keys[0] === "extendedTextMessage" &&
+          typeof content.extendedTextMessage?.text === "string" &&
+          Object.keys(content.extendedTextMessage).every((key) => key === "text")));
+    if (!ordinaryText)
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Only outgoing text without additional message metadata can be edited",
+      );
+
+    const raw: unknown = source.message.messageTimestamp;
+    const seconds =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string" && /^\d+$/.test(raw)
+          ? Number(raw)
+          : typeof raw === "object" &&
+              raw !== null &&
+              "toNumber" in raw &&
+              typeof raw.toNumber === "function"
+            ? (raw.toNumber() as number)
+            : NaN;
+    const snapshotMs = seconds < 10_000_000_000 ? seconds * 1000 : seconds;
+    const timestampMs = source.timestampMs;
+    if (
+      !Number.isSafeInteger(snapshotMs) ||
+      snapshotMs <= 0 ||
+      !Number.isSafeInteger(timestampMs) ||
+      timestampMs !== snapshotMs ||
+      timestampMs > this.now()
+    ) {
+      throw new AppError(
+        ERROR_CODES.UNAVAILABLE,
+        "Original message timestamp is missing, inconsistent, or in the future",
+      );
+    }
+    if (this.now() - timestampMs >= 15 * 60_000) {
+      throw new AppError(
+        ERROR_CODES.EDIT_WINDOW_EXPIRED,
+        "The local 15-minute edit window has expired",
+      );
+    }
+    return { ...source, timestampMs };
+  }
+
+  prepareEdit(recipient: string, messageId: string, participant: string, text: string) {
+    const reference = z
+      .strictObject({
+        recipient: recipientSchema,
+        messageId: messageIdSchema,
+        participant: z.string().max(255),
+        text: textSchema,
+      })
+      .safeParse({ recipient, messageId, participant, text });
+    if (!reference.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid edit reference or replacement text");
+    const source = this.editableSource(recipient, messageId, participant);
+    const action = editActionSchema.parse({
+      action: "edit",
+      recipient,
+      payload: {
+        messageId,
+        participant,
+        originalJson: source.json,
+        originalTimestampMs: source.timestampMs,
+        text,
+      },
+    });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        "Review the exact original message and replacement in the local CLI; preparation does not edit.",
+    };
+  }
+
   private outcome(
     id: string,
-    action: "send_message" | "reply" | "forward" | "reaction",
+    action: "send_message" | "reply" | "forward" | "reaction" | "edit",
     event: "submitted" | "ambiguous",
   ): void {
     this.repo.db
       .query(
         "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",
       )
-      .run(id, this.repo.accountId, action, event, Date.now());
+      .run(id, this.repo.accountId, action, event, this.now());
   }
 
   async execute(id: string, input: unknown) {
@@ -380,6 +488,24 @@ export class MessagingMutations {
           "Reaction target key changed since preparation",
         );
       }
+    } else if (parsed.data.action === "edit") {
+      if (!this.sender.editText)
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Edit dispatch is unavailable");
+      const snapshot = this.editableSource(
+        parsed.data.recipient,
+        parsed.data.payload.messageId,
+        parsed.data.payload.participant,
+      );
+      if (
+        snapshot.json !== parsed.data.payload.originalJson ||
+        snapshot.timestampMs !== parsed.data.payload.originalTimestampMs
+      ) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Original message changed since preparation",
+        );
+      }
+      source = snapshot.message;
     }
     // The transaction commits before dispatch: even a process crash cannot cause an automatic retry.
     const approved = this.gate.consume(id, parsed.data);
@@ -403,6 +529,9 @@ export class MessagingMutations {
           ...(participant === null ? {} : { participant }),
         };
         dispatch = this.sender.sendReaction(action.recipient, key, action.payload.text);
+      } else if (action.action === "edit") {
+        if (!this.sender.editText || !source) throw new Error("Edit dispatch unavailable");
+        dispatch = this.sender.editText(action.recipient, source.key, action.payload.text);
       } else {
         dispatch = this.sender.sendText(action.recipient, action.payload.text);
       }

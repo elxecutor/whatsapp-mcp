@@ -351,6 +351,15 @@ export class WhatsAppLifecycle {
     return sent?.key.id ?? undefined;
   }
 
+  /** Submit a single native Baileys edit; no link preview fetch or retry. */
+  async editText(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, edit: key, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
   canSend(): boolean {
     return (
       this.#options.repository.getConnectionState() === "open" &&

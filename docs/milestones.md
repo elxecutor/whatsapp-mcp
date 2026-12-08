@@ -245,8 +245,15 @@ exact source-chat/message/participant snapshot. It only supports ordinary text;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
 `prepare_reaction` binds the observed message key and one emoji, or an explicit
 empty string for removal. Incoming group reactions require an observed participant;
-no identity mapping is guessed. `execute_approved_action` consumes the exact
-approved action before dispatching one message, reply, forward or reaction.
+no identity mapping is guessed. `prepare_edit` binds the original message snapshot,
+key, timestamp and replacement. It only permits own plain text with no additional
+metadata. The original timestamp must agree with stored UTC timestamp and must
+not be missing, in the future, or at least 15 minutes old, both at preparation
+and immediately before dispatch. This conservative local check follows
+[Meta's 2023 announcement](https://about.fb.com/news/2023/05/edit-whatsapp-messages/);
+the server remains authoritative and system clock skew can cause rejection.
+`execute_approved_action` consumes the exact approved action before dispatching
+one message, reply, forward, reaction or edit.
 A timeout, upstream exception, missing message ID, or outcome
 audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
 call means submitted, not delivered. Link previews are disabled.
@@ -254,10 +261,10 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (75 passed, 316 assertions), and
+`bun install --frozen-lockfile`, `bun test` (83 passed, 362 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
-ambiguous errors/timeouts, including quoted replies, forwards and reactions.
-Edit and delete preparation currently return structured `UNSUPPORTED` rather than
+ambiguous errors/timeouts, including quoted replies, forwards, reactions and edits.
+Delete preparation currently returns structured `UNSUPPORTED` rather than
 substituting an action. Bounded message content and all live mutation tests
 remain outstanding. This milestone is not verified.
 

@@ -8,7 +8,7 @@ SQLite FTS5.
 > connection ownership, event ingestion and read-only connection status are
 > implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
 > Read-only chat/message tools are available for synced data. Approved text sends
-> quoted replies, ordinary-text forwards and reactions have offline tests but have not been
+> quoted replies, ordinary-text forwards, reactions and text edits have offline tests but have not been
 > verified live; other message mutations,
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
@@ -77,14 +77,18 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 
-The `prepare_send_message`, `prepare_reply`, `prepare_forward`, and
-`prepare_reaction` MCP tools
+The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
+`prepare_reaction`, and `prepare_edit` MCP tools
 create pending requests without sending. Replies and forwards bind a snapshot of
 the locally synced source; edited, deleted, unavailable, or oversized sources
 are rejected. Forwarding is currently restricted to ordinary text: media,
 view-once, disappearing and wrapped messages are unsupported.
 For reactions, an empty `text` explicitly removes a reaction; incoming group
 messages require the observed participant ID.
+Edits are limited to your own locally observed plain text without extra message
+metadata. The original timestamp must be consistent and no more than 15 minutes
+old at both preparation and execution; an incorrect system clock can reject
+valid edits. WhatsApp may impose additional limits or reject an edit.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
 action. This path has **not been tested live**. A timeout or send error yields
