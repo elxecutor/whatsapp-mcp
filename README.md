@@ -4,11 +4,12 @@ Local-first MCP server for a single authorized personal WhatsApp account, built
 with TypeScript, Bun, Baileys, the official MCP TypeScript SDK, `bun:sqlite` and
 SQLite FTS5.
 
-> **Project status: Milestone 0 only.** The server currently exposes one
-> read-only tool, `server_health`. WhatsApp linking, messaging, search, media,
-> voice notes and status are not implemented yet. Do not install this expecting
-> a working WhatsApp client; see [docs/milestones.md](docs/milestones.md) and
-> [docs/capabilities.md](docs/capabilities.md) for the honest status.
+> **Project status: Milestone 1 in progress.** Local authentication persistence,
+> connection ownership, event ingestion and read-only connection status are
+> implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
+> Messaging tools, search, media, voice notes and status are not implemented.
+> See [docs/milestones.md](docs/milestones.md) and
+> [docs/capabilities.md](docs/capabilities.md).
 
 ## Requirements
 
@@ -52,6 +53,25 @@ bun run src/index.ts
 Use it from an MCP client rather than a terminal. A verified OpenCode setup is
 included in [`opencode.json`](opencode.json); see
 [docs/clients.md](docs/clients.md) for setup details and unverified examples.
+
+## Local account lifecycle
+
+These commands can access WhatsApp or remove local credentials. Linking requires
+an authorized personal account and your explicit action:
+
+```sh
+bun run cli -- status
+bun run cli -- link
+bun run cli -- unlink
+bun run cli -- purge
+```
+
+`link` displays the pairing QR in that terminal only and holds the single-owner
+lock while connected. Stop the MCP server before using a lifecycle command if
+it owns the connection. `unlink` confirms server logout when online and only
+removes local auth after that succeeds; if offline, it retains credentials.
+`purge` permanently removes the account's local database records and always
+requires confirmation (or explicit `--yes`).
 
 ## Configuration
 
