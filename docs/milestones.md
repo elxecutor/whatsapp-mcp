@@ -391,7 +391,7 @@ observed JID; missing or duplicate results are null. The server remains
 authoritative on permissions and partial success. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
 `bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
-performed. Mute and separately authorized
+performed. Separately authorized
 live mutation validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
@@ -412,7 +412,20 @@ shapes and group participant handling. Rejection, reference changes, timeouts
 and replay fail closed; outcomes remain ambiguous on dispatch errors. Offline
 verification: `bun run typecheck`, `bun run lint`, `bun test` (124 passed,
 701 assertions), `bun run smoke:mcp` and `git diff --check` passed. No archive
-patch was submitted live. Live tests and mute remain pending.
+patch was submitted live. Live tests remain pending.
+
+`prepare_mute_chat` binds the exact chat and a future Unix epoch millisecond
+end time, or explicit null for unmute, with the same single-use approval gate.
+End times must remain in the future at execution and be within 366 days; permanent
+mute is unsupported. Pinned Baileys `Chat.d.ts` accepts `number | null` and
+`chatModificationToAppPatch` writes the number directly into
+`muteEndTimestamp` (null yields `muted: false`). The pinned upstream type does
+not document units: the millisecond interpretation has independent live
+evidence in [OpenWA PR 1197](https://github.com/rmyndharis/OpenWA/pull/1197),
+but has not been independently verified against this pinned version/account.
+Offline verification: `bun run typecheck`, `bun run lint`, `bun test` (130
+passed, 738 assertions), `bun run smoke:mcp` and `git diff --check` passed.
+No mute or unmute patch was submitted live.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.

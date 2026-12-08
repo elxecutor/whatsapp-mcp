@@ -447,6 +447,20 @@ export class WhatsAppLifecycle {
     await this.#socket.chatModify({ archive, lastMessages: [message] }, jid);
   }
 
+  canMuteChat(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  async muteChat(jid: string, muteUntilMs: number | null): Promise<void> {
+    if (!this.canMuteChat() || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Chat mute is unavailable");
+    }
+    await this.#socket.chatModify({ mute: muteUntilMs }, jid);
+  }
+
   /** A revoke is distinct from delete-for-me; the server decides whether it applies. */
   async deleteForEveryone(recipient: string, key: WAMessageKey): Promise<string | undefined> {
     if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {

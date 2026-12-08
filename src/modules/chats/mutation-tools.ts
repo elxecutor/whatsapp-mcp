@@ -4,6 +4,30 @@ import { errorResult, okResult } from "../../mcp/results";
 import type { ChatMutations } from "./mutations";
 
 export function registerChatMutations(server: McpServer, service: ChatMutations) {
+  server.registerTool(
+    "prepare_mute_chat",
+    {
+      description:
+        "Prepare mute until an explicit Unix epoch millisecond timestamp, or unmute with null. Requires local approval; no change is made by preparation.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        muteUntilMs: z.number().int().positive().safe().nullable(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(service.prepareMute(args.recipient, args.muteUntilMs));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
   for (const [name, action] of [
     ["prepare_archive_chat", "archive_chat"],
     ["prepare_unarchive_chat", "unarchive_chat"],

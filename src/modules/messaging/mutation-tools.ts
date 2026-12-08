@@ -3,7 +3,11 @@ import { z } from "zod";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
-import { type ChatMutations, chatArchiveActionSchema } from "../chats/mutations";
+import {
+  type ChatMutations,
+  chatArchiveActionSchema,
+  chatMuteActionSchema,
+} from "../chats/mutations";
 import {
   type GroupMutations,
   groupCreateActionSchema,
@@ -200,6 +204,7 @@ export function registerMessagingMutations(
           groupMutationActionSchema,
           groupCreateActionSchema,
           chatArchiveActionSchema,
+          chatMuteActionSchema,
         ]),
       },
       annotations: {
@@ -211,6 +216,10 @@ export function registerMessagingMutations(
     },
     async (args) => {
       try {
+        if (args.action.action === "mute_chat") {
+          if (!chatMutations) throw new Error("Chat mutations unavailable");
+          return okResult(await chatMutations.executeMute(args.approvalId, args.action));
+        }
         if (args.action.action === "archive_chat" || args.action.action === "unarchive_chat") {
           if (!chatMutations) throw new Error("Chat mutations unavailable");
           return okResult(await chatMutations.execute(args.approvalId, args.action));

@@ -150,6 +150,22 @@ describe("bounded messaging over MCP stdio", () => {
           (execution as { content: Array<{ text: string }> }).content[0]?.text ?? "",
         ).toContain("UNAVAILABLE");
       }
+      const mute = await client.callTool({
+        name: "prepare_mute_chat",
+        arguments: { recipient: "own@s.whatsapp.net", muteUntilMs: null },
+      });
+      expect(mute.isError).toBeFalsy();
+      const muteRaw = (mute as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      const muteAction = JSON.parse(muteRaw) as {
+        data: { approval: { id: string }; action: unknown };
+      };
+      const muteExec = await client.callTool({
+        name: "execute_approved_action",
+        arguments: { approvalId: muteAction.data.approval.id, action: muteAction.data.action },
+      });
+      expect((muteExec as { content: Array<{ text: string }> }).content[0]?.text ?? "").toContain(
+        "UNAVAILABLE",
+      );
       const result = await client.callTool({
         name: "list_messages",
         arguments: {

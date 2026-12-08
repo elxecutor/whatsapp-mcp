@@ -21,6 +21,11 @@ export const chatArchiveActionSchema = z.strictObject({
   recipient: jid,
   payload: z.strictObject({ reference: referenceSchema }),
 });
+export const chatMuteActionSchema = z.strictObject({
+  action: z.literal("mute_chat"),
+  recipient: jid,
+  payload: z.strictObject({ muteUntilMs: z.number().int().positive().safe().nullable() }),
+});
 
 export interface ChatArchiveMutator {
   canArchiveChat(): boolean;
@@ -29,6 +34,8 @@ export interface ChatArchiveMutator {
     archive: boolean,
     message: { key: WAMessageKey; messageTimestamp: number },
   ): Promise<void>;
+  canMuteChat?(): boolean;
+  muteChat?(jid: string, muteUntilMs: number | null): Promise<void>;
 }
 
 export class ChatMutations {
@@ -37,11 +44,12 @@ export class ChatMutations {
     private readonly repo: WhatsAppRepository,
     private readonly mutator?: ChatArchiveMutator,
     private readonly timeoutMs = 20_000,
+    private readonly now: () => number = Date.now,
   ) {
-    this.gate = new ApprovalGate(repo);
+    this.gate = new ApprovalGate(repo, now);
   }
 
-  private reference(recipient: string, messageId: string, participant: string) {
+  private knownChat(recipient: string) {
     if (
       !this.repo.db
         .query("SELECT 1 FROM chats WHERE account_id=? AND jid=?")
@@ -49,6 +57,10 @@ export class ChatMutations {
     ) {
       throw new AppError(ERROR_CODES.NOT_FOUND, "Chat not found in local data");
     }
+  }
+
+  private reference(recipient: string, messageId: string, participant: string) {
+    this.knownChat(recipient);
     const row = this.repo.db
       .query(`
       SELECT from_me,timestamp_ms,tombstone_scope,
@@ -98,7 +110,7 @@ export class ChatMutations {
       seconds <= 0 ||
       !Number.isSafeInteger(seconds * 1000) ||
       row.timestamp_ms !== seconds * 1000 ||
-      row.timestamp_ms > Date.now()
+      row.timestamp_ms > this.now()
     ) {
       throw new AppError(
         ERROR_CODES.UNAVAILABLE,
@@ -112,6 +124,72 @@ export class ChatMutations {
       timestampSeconds: seconds,
       snapshotHash: createHash("sha256").update(row.message_json).digest("hex"),
     };
+  }
+
+  private checkMuteEnd(value: number | null) {
+    if (value !== null && (value <= this.now() || value > this.now() + 366 * 24 * 60 * 60_000)) {
+      throw new AppError(
+        ERROR_CODES.INVALID_INPUT,
+        "Mute end must be in the future and within 366 days",
+      );
+    }
+  }
+
+  prepareMute(recipient: string, muteUntilMs: number | null) {
+    const parsed = chatMuteActionSchema.safeParse({
+      action: "mute_chat",
+      recipient,
+      payload: { muteUntilMs },
+    });
+    if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid chat or mute end");
+    this.knownChat(recipient);
+    this.checkMuteEnd(muteUntilMs);
+    return {
+      approval: this.gate.prepare(parsed.data),
+      action: parsed.data,
+      instruction:
+        muteUntilMs === null
+          ? "Review unmuting this exact chat in the local CLI; preparation makes no change."
+          : `Review muting this exact chat until ${new Date(muteUntilMs).toISOString()} in the local CLI; preparation makes no change.`,
+    };
+  }
+
+  async executeMute(id: string, input: unknown) {
+    const parsed = chatMuteActionSchema.safeParse(input);
+    if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid chat mute action");
+    this.knownChat(parsed.data.recipient);
+    this.checkMuteEnd(parsed.data.payload.muteUntilMs);
+    if (!this.mutator?.canMuteChat?.() || !this.mutator.muteChat) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Chat mute is unavailable");
+    }
+    const approved = chatMuteActionSchema.parse(this.gate.consume(id, parsed.data));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.mutator.muteChat(approved.recipient, approved.payload.muteUntilMs),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
+        }),
+      ]);
+      this.audit(id, "mute_chat", "submitted");
+      return {
+        status: "submitted",
+        warning:
+          "Mute patch was accepted; the resulting state and expiration are not independently confirmed.",
+      };
+    } catch {
+      try {
+        this.audit(id, "mute_chat", "ambiguous");
+      } catch {
+        /* approval remains consumed */
+      }
+      throw new AppError(
+        ERROR_CODES.AMBIGUOUS_SEND,
+        "Chat mute outcome is unknown. Do not retry automatically; inspect WhatsApp first.",
+      );
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   prepare(
@@ -200,11 +278,15 @@ export class ChatMutations {
     }
   }
 
-  private audit(id: string, action: "archive_chat" | "unarchive_chat", event: string) {
+  private audit(
+    id: string,
+    action: "archive_chat" | "unarchive_chat" | "mute_chat",
+    event: string,
+  ) {
     this.repo.db
       .query(
         "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",
       )
-      .run(id, this.repo.accountId, action, event, Date.now());
+      .run(id, this.repo.accountId, action, event, this.now());
   }
 }

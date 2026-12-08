@@ -113,6 +113,30 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("mute and unmute pass exact explicit values through chatModify", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      await lifecycle.muteChat("123@g.us", 1800000060000);
+      await lifecycle.muteChat("123@g.us", null);
+      expect(socket.modifications).toEqual([
+        { jid: "123@g.us", modification: { mute: 1800000060000 } },
+        { jid: "123@g.us", modification: { mute: null } },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("group metadata surfaces permission and rate errors without leaking upstream details", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

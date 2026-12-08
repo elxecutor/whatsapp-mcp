@@ -39,7 +39,9 @@ automatically. Group creation can likewise be prepared with an exact subject and
 participant IDs, but has only been tested offline. Archive/unarchive preparation
 requires an explicitly selected, timestamped local message reference; partial
 sync means it is not guaranteed to be the latest WhatsApp message. The archive
-patches are offline-tested only. Mute is not implemented.
+patches are offline-tested only. `prepare_mute_chat` accepts a future UTC Unix
+epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
+permanent mute is unsupported. Mute/unmute are offline-tested only.
 
 ## Requirements
 
