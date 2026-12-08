@@ -45,7 +45,9 @@ export const forwardActionSchema = z.strictObject({
     sourceChat: recipientSchema,
     messageId: messageIdSchema,
     participant: z.string().max(255),
-    sourceJson: messageSnapshot,
+    sourceHash: z.string().regex(/^[0-9a-f]{64}$/),
+    sourceText: z.string().refine((v) => Buffer.byteLength(v, "utf8") <= 4096),
+    sourceType: z.enum(["conversation", "extendedTextMessage"]),
   }),
 });
 const reactionKeySchema = z.strictObject({
@@ -269,7 +271,10 @@ export class MessagingMutations {
     };
   }
 
-  private validateForwardSource(message: WAMessage): void {
+  private validateForwardSource(message: WAMessage): {
+    sourceText: string;
+    sourceType: "conversation" | "extendedTextMessage";
+  } {
     // Do not unwrap view-once, ephemeral or other message envelopes. Only
     // ordinary text is supported until other forward types are verified.
     if (message.key.isViewOnce) {
@@ -279,19 +284,12 @@ export class MessagingMutations {
     if (!content || typeof content !== "object") {
       throw new AppError(ERROR_CODES.UNSUPPORTED, "Source message has no forwardable text");
     }
-    const keys = Object.keys(content);
     const context = content.extendedTextMessage?.contextInfo;
     if (context?.expiration || context?.ephemeralSettingTimestamp) {
       throw new AppError(ERROR_CODES.UNSUPPORTED, "Disappearing messages cannot be forwarded");
     }
-    const ordinaryText =
-      keys.length === 1 &&
-      ((keys[0] === "conversation" && typeof content.conversation === "string") ||
-        (keys[0] === "extendedTextMessage" &&
-          typeof content.extendedTextMessage?.text === "string"));
-    if (!ordinaryText) {
-      throw new AppError(ERROR_CODES.UNSUPPORTED, "Only ordinary text messages can be forwarded");
-    }
+    const preview = this.replyPreview(message);
+    return { sourceText: preview.quotedText, sourceType: preview.quotedType };
   }
 
   prepareForward(recipient: string, sourceChat: string, messageId: string, participant = "") {
@@ -309,24 +307,24 @@ export class MessagingMutations {
         "Invalid forward recipient or source reference",
       );
     const source = this.sourceMessage(sourceChat, messageId, participant);
-    if (containsSensitiveMessageFields(source.message)) {
-      throw new AppError(
-        ERROR_CODES.UNSUPPORTED,
-        "Source contains private protocol fields; forwarding is temporarily unavailable",
-      );
-    }
-    this.validateForwardSource(source.message);
+    const preview = this.validateForwardSource(source.message);
     const action = forwardActionSchema.parse({
       action: "forward",
       recipient,
-      payload: { sourceChat, messageId, participant, sourceJson: source.json },
+      payload: {
+        sourceChat,
+        messageId,
+        participant,
+        sourceHash: this.snapshotHash(source.json),
+        ...preview,
+      },
     });
     const approval = this.gate.prepare(action);
     return {
       approval,
       action,
       instruction:
-        "Review the exact recipient and source snapshot in the local CLI; preparation does not send.",
+        "Review the recipient and source text in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
     };
   }
 
@@ -645,14 +643,12 @@ export class MessagingMutations {
         parsed.data.payload.messageId,
         parsed.data.payload.participant,
       );
-      if (containsSensitiveMessageFields(snapshot.message)) {
-        throw new AppError(
-          ERROR_CODES.UNSUPPORTED,
-          "Source contains private protocol fields; forwarding is temporarily unavailable",
-        );
-      }
-      this.validateForwardSource(snapshot.message);
-      if (snapshot.json !== parsed.data.payload.sourceJson) {
+      const preview = this.validateForwardSource(snapshot.message);
+      if (
+        this.snapshotHash(snapshot.json) !== parsed.data.payload.sourceHash ||
+        preview.sourceText !== parsed.data.payload.sourceText ||
+        preview.sourceType !== parsed.data.payload.sourceType
+      ) {
         throw new AppError(
           ERROR_CODES.APPROVAL_MISMATCH,
           "Forward source changed since preparation",

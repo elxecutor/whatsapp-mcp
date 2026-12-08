@@ -107,7 +107,7 @@ export function registerMessagingMutations(
     "prepare_forward",
     {
       description:
-        "Prepare an ordinary text forward from an exact locally synced source snapshot to one recipient. No message is sent.",
+        "Prepare a plain text forward with a source preview and snapshot hash; internal protocol secrets are not returned. No message is sent.",
       inputSchema: {
         recipient: z.string().min(1).max(255),
         sourceChat: z.string().min(1).max(255),

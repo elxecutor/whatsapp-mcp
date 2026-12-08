@@ -250,10 +250,11 @@ approval tool exists. `prepare_send_message` creates a pending action;
 message JSON snapshot plus a plain-text preview into the approval; raw protocol
 fields are not returned by preparation. Missing, deleted, altered, inconsistent,
 oversized or non-plain-text source messages fail closed. Quoted text remains
-untrusted. `prepare_forward` binds a separate destination and
-exact source-chat/message/participant snapshot. It only supports ordinary text;
+untrusted. `prepare_forward` binds a separate destination, a hash of the exact
+source snapshot, and a plain-text preview. It only supports plain text without
+extra content metadata;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
-Forward, edit and delete currently reject sources containing known private
+Edit and delete currently reject sources containing known private
 protocol fields or binary values, pending a similar hash-based migration.
 `prepare_reaction` binds the observed message key and one emoji, or an explicit
 empty string for removal. Incoming group reactions require an observed participant;
@@ -281,7 +282,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (100 passed, 507 assertions), and
+`bun install --frozen-lockfile`, `bun test` (101 passed, 514 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
@@ -307,8 +308,9 @@ returned the raw quoted snapshot through MCP, including a per-message
 cryptographic field. That request was not sent. The resulting transcript cannot be
 withdrawn by this agent and should not be shared. Reply preparation now returns
 only a snapshot hash and restricted text preview, message reads redact known
-private fields and binary data, legacy raw approvals are guarded, and other
-snapshot-bearing mutations fail closed on known private fields. The original
+private fields and binary data, legacy raw approvals are guarded, forwarding
+also uses a hash and text preview, and edit and delete fail closed on known
+private fields. The original
 reply request expired and must not be used.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/

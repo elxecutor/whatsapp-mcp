@@ -41,7 +41,8 @@ describe("approved forwarding", () => {
     });
     try {
       const p = f.service.prepareForward(destination, sourceChat, "source-id");
-      expect(JSON.parse(p.action.payload.sourceJson)).toEqual(source);
+      expect(p.action.payload.sourceText).toBe("sensitive fixture");
+      expect(p.action.payload.sourceType).toBe("conversation");
       await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
         code: "APPROVAL_REQUIRED",
       });
@@ -52,7 +53,7 @@ describe("approved forwarding", () => {
       await expect(
         f.service.execute(p.approval.id, {
           ...p.action,
-          payload: { ...p.action.payload, sourceJson: "{}" },
+          payload: { ...p.action.payload, sourceHash: "0".repeat(64) },
         }),
       ).rejects.toMatchObject({ code: "APPROVAL_MISMATCH" });
       f.repo.saveMessage(
@@ -208,5 +209,42 @@ describe("approved forwarding", () => {
     expect(content.extendedTextMessage?.text).toBe("sensitive fixture");
     expect(content.extendedTextMessage?.contextInfo?.isForwarded).toBe(true);
     expect(source.message.conversation).toBe("sensitive fixture");
+  });
+
+  test("binds private metadata without exposing it and detects changes", async () => {
+    const f = setup({
+      canSend: () => true,
+      sendText: async () => undefined,
+      forwardMessage: async () => "id",
+    });
+    try {
+      const secret = Buffer.from("private-forward-secret");
+      const withSecret = {
+        ...source,
+        message: { conversation: "visible", messageContextInfo: { messageSecret: secret } },
+      };
+      f.repo.saveMessage(withSecret, "event");
+      const prepared = f.service.prepareForward(destination, sourceChat, "source-id");
+      expect(JSON.stringify(prepared)).not.toContain(secret.toString("base64"));
+      expect(JSON.stringify(f.gate.review(prepared.approval.id))).not.toContain(
+        secret.toString("base64"),
+      );
+      expect(generateForwardMessageContent(withSecret, false).extendedTextMessage?.text).toBe(
+        "visible",
+      );
+      f.gate.decide(prepared.approval.id, prepared.approval.digest, "approve");
+      f.repo.updateMessage(source.key, {
+        message: {
+          conversation: "visible",
+          messageContextInfo: { messageSecret: Buffer.from("changed") },
+        },
+      });
+      await expect(f.service.execute(prepared.approval.id, prepared.action)).rejects.toMatchObject({
+        code: "APPROVAL_MISMATCH",
+      });
+      expect(f.gate.review(prepared.approval.id).state).toBe("approved");
+    } finally {
+      f.db.close();
+    }
   });
 });
