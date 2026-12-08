@@ -5,6 +5,7 @@ import { loadConfig } from "../config";
 import { ApprovalGate } from "../core/approvals";
 import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
+import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { openRepository } from "../storage/runtime";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
@@ -61,6 +62,23 @@ async function main(): Promise<void> {
       const gate = new ApprovalGate(repository);
       const request = gate.review(args[0]);
       if (request.state !== "pending") throw new Error("Approval is no longer pending.");
+      // Older pending requests may embed raw source snapshots in the payload.
+      // Never print their private protocol fields, even to a local terminal.
+      for (const field of ["quotedJson", "sourceJson", "originalJson"]) {
+        const snapshot = request.payload[field];
+        if (typeof snapshot !== "string") continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(snapshot);
+        } catch {
+          throw new Error("Stored source snapshot is malformed; prepare the action again.");
+        }
+        if (containsSensitiveMessageFields(parsed)) {
+          throw new Error(
+            "Stored source contains private protocol fields and cannot be reviewed safely; prepare the action again after it is supported.",
+          );
+        }
+      }
       // Escape non-ASCII as well as JSON control characters, so untrusted
       // bidirectional text cannot visually reorder the approval prompt.
       console.log(

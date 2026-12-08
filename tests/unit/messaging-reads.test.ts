@@ -231,4 +231,34 @@ describe("messaging reads", () => {
       db.close();
     }
   });
+
+  test("redacts private protocol secrets and binary payloads from read output", () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "bounded");
+      const secret = Buffer.from("private-protocol-secret-fixture");
+      repo.saveMessage(
+        {
+          key: { remoteJid: "chat", id: "secret", fromMe: true },
+          message: {
+            conversation: "visible text",
+            messageContextInfo: { messageSecret: secret },
+            imageMessage: { jpegThumbnail: Buffer.from("private-binary") },
+          },
+        },
+        "event",
+      );
+      const result = new MessagingReads(repo).getMessage("chat", "secret");
+      expect(result.item.contentRedacted).toBe(true);
+      expect(result.item.redactionWarning).toContain("redacted");
+      expect(JSON.stringify(result)).not.toContain(secret.toString("base64"));
+      expect(JSON.stringify(result)).not.toContain(
+        Buffer.from("private-binary").toString("base64"),
+      );
+      expect(JSON.stringify(result)).toContain("visible text");
+      expect(JSON.stringify(result)).toContain("[REDACTED]");
+    } finally {
+      db.close();
+    }
+  });
 });

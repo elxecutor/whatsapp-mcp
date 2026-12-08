@@ -1,4 +1,5 @@
 import { AppError, ERROR_CODES } from "../../core/errors";
+import { redactSensitiveMessageFields } from "../../core/sensitive-message";
 import type { WhatsAppRepository } from "../../storage/repository";
 
 type Chat = {
@@ -210,12 +211,14 @@ export class MessagingReads {
     let data: unknown = null;
     let contentTruncated = false;
     let contentWarning: string | null = null;
+    let contentRedacted = false;
     if (row.content_bytes !== null && row.message_json === null) {
       contentTruncated = true;
       contentWarning = `Message JSON omitted: exceeds ${MAX_MESSAGE_JSON_BYTES} UTF-8 bytes.`;
     } else if (row.message_json !== null) {
       try {
         const parsed: unknown = JSON.parse(row.message_json);
+        contentRedacted = redactSensitiveMessageFields(parsed);
         const bytes = Buffer.byteLength(JSON.stringify(parsed), "utf8");
         if (bytes > MAX_MESSAGE_JSON_BYTES) {
           contentTruncated = true;
@@ -245,6 +248,10 @@ export class MessagingReads {
       contentBytes: row.content_bytes,
       contentTruncated,
       contentWarning,
+      contentRedacted,
+      redactionWarning: contentRedacted
+        ? "Known private protocol fields or binary values were redacted."
+        : null,
     };
   }
 }

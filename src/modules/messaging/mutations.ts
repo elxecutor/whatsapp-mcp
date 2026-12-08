@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { BufferJSON, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
+import { containsSensitiveMessageFields } from "../../core/sensitive-message";
 import type { WhatsAppRepository } from "../../storage/repository";
 
 const recipientSchema = z
@@ -31,7 +33,9 @@ export const replyActionSchema = z.strictObject({
     text: textSchema,
     messageId: messageIdSchema,
     participant: z.string().max(255),
-    quotedJson: messageSnapshot,
+    quotedHash: z.string().regex(/^[0-9a-f]{64}$/),
+    quotedText: z.string().refine((v) => Buffer.byteLength(v, "utf8") <= 4096),
+    quotedType: z.enum(["conversation", "extendedTextMessage"]),
   }),
 });
 export const forwardActionSchema = z.strictObject({
@@ -186,6 +190,51 @@ export class MessagingMutations {
     return { json: row.message_json, message, timestampMs: row.timestamp_ms };
   }
 
+  private replyPreview(message: WAMessage): {
+    quotedText: string;
+    quotedType: "conversation" | "extendedTextMessage";
+  } {
+    const content = message.message;
+    if (!content || message.key.isViewOnce) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Only ordinary text messages can be quoted safely",
+      );
+    }
+    const keys = Object.keys(content).filter((key) => key !== "messageContextInfo");
+    if (keys.length !== 1)
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Only ordinary text messages can be quoted safely",
+      );
+    let quotedText: string;
+    let quotedType: "conversation" | "extendedTextMessage";
+    if (keys[0] === "conversation" && typeof content.conversation === "string") {
+      quotedType = "conversation";
+      quotedText = content.conversation;
+    } else if (
+      keys[0] === "extendedTextMessage" &&
+      typeof content.extendedTextMessage?.text === "string" &&
+      Object.keys(content.extendedTextMessage).every((key) => key === "text")
+    ) {
+      quotedType = "extendedTextMessage";
+      quotedText = content.extendedTextMessage.text;
+    } else {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Only plain text without extra quote metadata can be quoted safely",
+      );
+    }
+    if (Buffer.byteLength(quotedText, "utf8") > 4096) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Quoted text is too large to review safely");
+    }
+    return { quotedText, quotedType };
+  }
+
+  private snapshotHash(json: string): string {
+    return createHash("sha256").update(json, "utf8").digest("hex");
+  }
+
   prepareReply(recipient: string, text: string, messageId: string, participant = "") {
     // Validate the caller-controlled reference before looking up local records.
     const reference = z
@@ -199,17 +248,24 @@ export class MessagingMutations {
     if (!reference.success)
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid reply reference or text");
     const quoted = this.sourceMessage(recipient, messageId, participant);
+    const preview = this.replyPreview(quoted.message);
     const action = replyActionSchema.parse({
       action: "reply",
       recipient,
-      payload: { text, messageId, participant, quotedJson: quoted.json },
+      payload: {
+        text,
+        messageId,
+        participant,
+        quotedHash: this.snapshotHash(quoted.json),
+        ...preview,
+      },
     });
     const approval = this.gate.prepare(action);
     return {
       approval,
       action,
       instruction:
-        "Review the exact reply and quoted snapshot in the local CLI; preparation does not send.",
+        "Review the reply and quoted text in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
     };
   }
 
@@ -253,6 +309,12 @@ export class MessagingMutations {
         "Invalid forward recipient or source reference",
       );
     const source = this.sourceMessage(sourceChat, messageId, participant);
+    if (containsSensitiveMessageFields(source.message)) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Source contains private protocol fields; forwarding is temporarily unavailable",
+      );
+    }
     this.validateForwardSource(source.message);
     const action = forwardActionSchema.parse({
       action: "forward",
@@ -352,6 +414,12 @@ export class MessagingMutations {
    */
   private editableSource(recipient: string, messageId: string, participant: string) {
     const source = this.sourceMessage(recipient, messageId, participant);
+    if (containsSensitiveMessageFields(source.message)) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Source contains private protocol fields; editing is temporarily unavailable",
+      );
+    }
     if (source.message.key.fromMe !== true) {
       throw new AppError(ERROR_CODES.PERMISSION_DENIED, "Only your own messages can be edited");
     }
@@ -456,6 +524,12 @@ export class MessagingMutations {
       throw new AppError(ERROR_CODES.UNSUPPORTED, "Local group message deletion is not verified");
     }
     const source = this.sourceMessage(recipient, messageId, participant);
+    if (containsSensitiveMessageFields(source.message)) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Source contains private protocol fields; deletion is temporarily unavailable",
+      );
+    }
     if (scope === "everyone" && source.message.key.fromMe !== true) {
       throw new AppError(
         ERROR_CODES.PERMISSION_DENIED,
@@ -551,7 +625,12 @@ export class MessagingMutations {
         parsed.data.payload.messageId,
         parsed.data.payload.participant,
       );
-      if (snapshot.json !== parsed.data.payload.quotedJson) {
+      const preview = this.replyPreview(snapshot.message);
+      if (
+        this.snapshotHash(snapshot.json) !== parsed.data.payload.quotedHash ||
+        preview.quotedText !== parsed.data.payload.quotedText ||
+        preview.quotedType !== parsed.data.payload.quotedType
+      ) {
         throw new AppError(
           ERROR_CODES.APPROVAL_MISMATCH,
           "Quoted message changed since preparation",
@@ -566,6 +645,12 @@ export class MessagingMutations {
         parsed.data.payload.messageId,
         parsed.data.payload.participant,
       );
+      if (containsSensitiveMessageFields(snapshot.message)) {
+        throw new AppError(
+          ERROR_CODES.UNSUPPORTED,
+          "Source contains private protocol fields; forwarding is temporarily unavailable",
+        );
+      }
       this.validateForwardSource(snapshot.message);
       if (snapshot.json !== parsed.data.payload.sourceJson) {
         throw new AppError(

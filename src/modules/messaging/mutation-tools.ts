@@ -135,7 +135,7 @@ export function registerMessagingMutations(
     "prepare_reply",
     {
       description:
-        "Prepare a reply to an exact locally synced message snapshot; no message is sent. The complete quote must be reviewed locally.",
+        "Prepare a reply to locally synced plain text; review its text and snapshot hash locally. Internal protocol secrets are not returned.",
       inputSchema: {
         recipient: z.string().min(1).max(255),
         text: z.string().min(1).max(4096),

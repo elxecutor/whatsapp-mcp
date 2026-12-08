@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import type { WAMessage } from "@whiskeysockets/baileys";
+import { createHash } from "node:crypto";
+import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { ApprovalGate } from "../../src/core/approvals";
 import { MessagingMutations, type TextSender } from "../../src/modules/messaging/mutations";
 import { WhatsAppRepository } from "../../src/storage/repository";
@@ -9,7 +10,10 @@ const chat = "456@s.whatsapp.net";
 const quoted = {
   key: { remoteJid: chat, id: "quoted-id", fromMe: false },
   messageTimestamp: 1700000000,
-  message: { conversation: "untrusted quoted fixture" },
+  message: {
+    conversation: "untrusted quoted fixture",
+    messageContextInfo: { messageSecret: Buffer.from("private-protocol-secret-fixture") },
+  },
 };
 function fixture(sender: TextSender, timeout = 30) {
   const db = new Database(":memory:");
@@ -41,7 +45,21 @@ describe("approved replies", () => {
     });
     try {
       const p = f.service.prepareReply(chat, "fixture reply", "quoted-id");
-      expect(JSON.parse(p.action.payload.quotedJson)).toEqual(quoted);
+      expect(p.action.payload.quotedText).toBe("untrusted quoted fixture");
+      expect(p.action.payload.quotedType).toBe("conversation");
+      expect(p.action.payload.quotedHash).toBe(
+        createHash("sha256").update(JSON.stringify(quoted, BufferJSON.replacer)).digest("hex"),
+      );
+      expect(JSON.stringify(p)).not.toContain("private-protocol-secret-fixture");
+      expect(JSON.stringify(p)).not.toContain(
+        Buffer.from("private-protocol-secret-fixture").toString("base64"),
+      );
+      expect(JSON.stringify(f.gate.review(p.approval.id))).not.toContain(
+        "private-protocol-secret-fixture",
+      );
+      expect(JSON.stringify(f.gate.review(p.approval.id))).not.toContain(
+        Buffer.from("private-protocol-secret-fixture").toString("base64"),
+      );
       await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
         code: "APPROVAL_REQUIRED",
       });
@@ -91,7 +109,7 @@ describe("approved replies", () => {
       await expect(
         f.service.execute(p.approval.id, {
           ...p.action,
-          payload: { ...p.action.payload, quotedJson: "{}" },
+          payload: { ...p.action.payload, quotedHash: "0".repeat(64) },
         }),
       ).rejects.toMatchObject({ code: "APPROVAL_MISMATCH" });
       f.repo.updateMessage(quoted.key, { message: { conversation: "edited source" } });

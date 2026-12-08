@@ -87,12 +87,18 @@ also has a 64 KiB combined message-JSON budget. Content omitted only because of
 the page budget can be retrieved separately with `get_message`. IDs remain
 paginated in stable ID order even when content is omitted. All returned message
 content is untrusted.
+Known private protocol fields and binary values are redacted from message-read
+results and flagged with `contentRedacted`; this is not a guarantee that every
+future upstream protocol field has been classified.
 
 The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
 `prepare_reaction`, `prepare_edit`, and `prepare_delete` MCP tools
-create pending requests without sending. Replies and forwards bind a snapshot of
-the locally synced source; edited, deleted, unavailable, or oversized sources
-are rejected. Forwarding is currently restricted to ordinary text: media,
+create pending requests without sending. Replies bind a hash of the exact
+locally synced snapshot and show the plain-text quote for local review instead
+of returning raw protocol fields. Replies currently support plain text without
+extra quote metadata. Forward, edit and delete reject snapshots containing
+known private protocol fields or binary values. Edited, deleted, unavailable,
+or oversized sources are rejected. Forwarding is currently restricted to ordinary text: media,
 view-once, disappearing and wrapped messages are unsupported.
 For reactions, an empty `text` explicitly removes a reaction; incoming group
 messages require the observed participant ID.

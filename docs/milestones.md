@@ -237,18 +237,24 @@ Oversized single messages cannot yet be retrieved in full. SQLite projects out
 oversized content before loading it into the application. Chat names and sync
 coverage metadata are bounded and omissions are flagged. Offline tests use
 fixtures, not the user's database.
+Known private protocol fields and binary values in message-read results are
+redacted and flagged; unknown future protocol fields are not guaranteed to be
+classified.
 
 The approval gate now has a SQLite migration, account-identity/action/recipient/
 payload/request/expiry binding, pending/approved/rejected/consumed states, and
 metadata-only audit records. `bun run cli -- approve <request-id>` requires an
 interactive terminal and explicit `APPROVE` or `REJECT`; no `--yes` bypass or MCP
 approval tool exists. `prepare_send_message` creates a pending action;
-`prepare_reply` binds the exact account-scoped, same-chat message JSON snapshot,
-including its key and content, into the approval; missing, deleted, altered,
-inconsistent, or oversized source messages fail closed. The quote snapshot is
-sensitive untrusted content. `prepare_forward` binds a separate destination and
+`prepare_reply` binds a SHA-256 hash of the exact account-scoped, same-chat
+message JSON snapshot plus a plain-text preview into the approval; raw protocol
+fields are not returned by preparation. Missing, deleted, altered, inconsistent,
+oversized or non-plain-text source messages fail closed. Quoted text remains
+untrusted. `prepare_forward` binds a separate destination and
 exact source-chat/message/participant snapshot. It only supports ordinary text;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
+Forward, edit and delete currently reject sources containing known private
+protocol fields or binary values, pending a similar hash-based migration.
 `prepare_reaction` binds the observed message key and one emoji, or an explicit
 empty string for removal. Incoming group reactions require an observed participant;
 no identity mapping is guessed. `prepare_edit` binds the original message snapshot,
@@ -275,7 +281,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (97 passed, 479 assertions), and
+`bun install --frozen-lockfile`, `bun test` (100 passed, 507 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
@@ -290,6 +296,15 @@ delivery or read receipt. No recipient, message content, or message ID is
 recorded in this ledger. Live
 reply, forwarding, reaction, edit, and both deletion scopes remain untested.
 This milestone is not verified.
+
+Security finding during live reply preparation: the earlier implementation
+returned the raw quoted snapshot through MCP, including a per-message
+cryptographic field. The reply was not sent. The resulting transcript cannot be
+withdrawn by this agent and should not be shared. Reply preparation now returns
+only a snapshot hash and restricted text preview, message reads redact known
+private fields and binary data, legacy raw approvals are guarded, and other
+snapshot-bearing mutations fail closed on known private fields. The original
+reply request expired and must not be used.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

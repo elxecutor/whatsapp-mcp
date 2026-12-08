@@ -29,11 +29,16 @@ describe("bounded messaging over MCP stdio", () => {
     const dbPath = join(dir, "test.db");
     const db = new Database(dbPath);
     const repo = new WhatsAppRepository(db, "fixture");
+    repo.setConnectionState("disconnected", "123@s.whatsapp.net");
+    const secret = Buffer.from("integration-private-protocol-secret");
     for (let i = 0; i < 12; i++) {
       repo.saveMessage(
         {
           key: { remoteJid: "chat@s.whatsapp.net", id: String(i).padStart(2, "0"), fromMe: false },
-          message: { conversation: i === 0 ? "Z".repeat(20_000) : "x".repeat(7700) },
+          message:
+            i === 11
+              ? { conversation: "quoted fixture", messageContextInfo: { messageSecret: secret } }
+              : { conversation: i === 0 ? "Z".repeat(20_000) : "x".repeat(7700) },
         },
         "event",
       );
@@ -101,6 +106,23 @@ describe("bounded messaging over MCP stdio", () => {
       ).data;
       expect(single.item?.contentTruncated).toBe(true);
       expect(single.contentWarning).toContain("omitted");
+      const readSecret = await client.callTool({
+        name: "get_message",
+        arguments: { jid: "chat@s.whatsapp.net", messageId: "11" },
+      });
+      const readRaw = (readSecret as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(readRaw).not.toContain(secret.toString("base64"));
+      expect(readRaw).toContain("[REDACTED]");
+      const prepare = await client.callTool({
+        name: "prepare_reply",
+        arguments: { recipient: "chat@s.whatsapp.net", messageId: "11", text: "reply" },
+      });
+      expect(prepare.isError).toBeFalsy();
+      const preparedRaw = (prepare as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(preparedRaw).not.toContain(secret.toString("base64"));
+      expect(preparedRaw).not.toContain("messageSecret");
+      expect(preparedRaw).toContain("quotedHash");
+      expect(preparedRaw).toContain("quoted fixture");
     } finally {
       await client.close();
       await rm(dir, { recursive: true, force: true });
