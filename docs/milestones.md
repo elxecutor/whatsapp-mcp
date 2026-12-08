@@ -351,9 +351,22 @@ live send/reply and each supported mutation tested separately.
 
 ---
 
-## Milestone 3 — P1: contacts and groups — **not started**
+## Milestone 3 — P1: contacts and groups — **in progress**
 
 Dependencies: Milestones 1–2 (approval system).
+
+Plan: (1) bounded, account-scoped local contact reads with exact observed IDs;
+(2) group metadata reads and identity-safe member pagination; (3) approval-gated
+group/chat mutations; (4) separately authorized live reads and mutations.
+
+First slice: `list_contacts`, `search_contacts` and `get_contact` read the local
+contact table only. Pagination uses the observed ID; search uses literal
+parameterized matching. No phone/LID aliases are inferred. Oversized fields and
+IDs are omitted and results carry partial-data warnings. Offline verification:
+`bun run typecheck`, `bun run lint`, `bun test` (107 passed, 586 assertions),
+and `bun run smoke:mcp` passed. Contact types were checked against the pinned
+Baileys `lib/Types/Contact.d.ts`. Live contact reads, group tools, mutations,
+and the milestone gate remain pending.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.

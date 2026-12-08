@@ -30,6 +30,7 @@ describe("bounded messaging over MCP stdio", () => {
     const db = new Database(dbPath);
     const repo = new WhatsAppRepository(db, "fixture");
     repo.setConnectionState("disconnected", "123@s.whatsapp.net");
+    repo.saveContact({ id: "contact@lid", name: "Contact fixture" });
     const secret = Buffer.from("integration-private-protocol-secret");
     for (let i = 0; i < 12; i++) {
       repo.saveMessage(
@@ -75,6 +76,19 @@ describe("bounded messaging over MCP stdio", () => {
     const client = new Client({ name: "bounded-fixture", version: "1" });
     try {
       await client.connect(transport);
+      const contacts = await client.callTool({
+        name: "search_contacts",
+        arguments: { query: "Contact fixture" },
+      });
+      expect(contacts.isError).toBeFalsy();
+      const contactsRaw = (contacts as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(contactsRaw).toContain("contact@lid");
+      expect(contactsRaw).toContain('"partial":true');
+      const contact = await client.callTool({
+        name: "get_contact",
+        arguments: { id: "contact@lid" },
+      });
+      expect(contact.isError).toBeFalsy();
       const result = await client.callTool({
         name: "list_messages",
         arguments: {

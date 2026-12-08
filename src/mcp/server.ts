@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Config } from "../config";
 import type { Logger } from "../core/logger";
 import type { RuntimeInfo } from "../core/runtime";
+import { registerContactReads } from "../modules/contacts/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import type { WhatsAppRepository } from "../storage/repository";
@@ -50,6 +51,7 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerConnectionStatusTool(server, deps.repository, deps.lifecycle);
     registerMessagingReads(server, deps.repository, deps.config.maxPageSize);
     registerMessagingMutations(server, deps.repository, deps.lifecycle);
+    registerContactReads(server, deps.repository, deps.config.maxPageSize);
   }
 
   return server;

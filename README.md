@@ -24,6 +24,11 @@ SQLite FTS5.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
+Milestone 3 is in progress: `list_contacts`, `search_contacts`, and
+`get_contact` read locally synced records only. They use exact observed IDs and
+do not infer phone-number/LID mappings. Results can be incomplete and contact
+text is untrusted. Group tools and live contact verification remain pending.
+
 ## Requirements
 
 - Bun **1.4.5+** (runtime, package manager, test runner)
