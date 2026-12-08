@@ -4,6 +4,7 @@ import {
   initAuthCreds,
   makeCacheableSignalKeyStore,
   type WAMessage,
+  type WAMessageKey,
 } from "@whiskeysockets/baileys";
 import { AppError, ERROR_CODES } from "../core/errors";
 import type { Logger } from "../core/logger";
@@ -334,6 +335,19 @@ export class WhatsAppLifecycle {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
     }
     const sent = await this.#socket.sendMessage(recipient, { forward: source });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Send the approved reaction key and emoji once; empty text removes it. */
+  async sendReaction(
+    recipient: string,
+    key: WAMessageKey,
+    text: string,
+  ): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { react: { key, text } });
     return sent?.key.id ?? undefined;
   }
 

@@ -104,6 +104,32 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("uses Baileys reaction content with the exact approved key and empty-string removal", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const key = { remoteJid: "123@g.us", id: "original", fromMe: false, participant: "999@lid" };
+      expect(await lifecycle.sendReaction("123@g.us", key, "")).toBe("fixture-sent");
+      expect(socket.sent).toEqual([
+        {
+          jid: "123@g.us",
+          content: { react: { key, text: "" } },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("uses Baileys native forwarding content without changing the approved snapshot", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

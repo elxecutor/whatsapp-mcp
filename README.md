@@ -8,7 +8,7 @@ SQLite FTS5.
 > connection ownership, event ingestion and read-only connection status are
 > implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
 > Read-only chat/message tools are available for synced data. Approved text sends
-> quoted replies and ordinary-text forwards have offline tests but have not been
+> quoted replies, ordinary-text forwards and reactions have offline tests but have not been
 > verified live; other message mutations,
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
@@ -19,7 +19,7 @@ SQLite FTS5.
 - Bun **1.4.5+** (runtime, package manager, test runner)
 - Linux, macOS or Windows; the verified baseline is Linux x86_64
 - FFmpeg 9.x (required later for voice notes, not for Milestone 0)
-- An authorized personal WhatsApp account for live use (not used in tests)
+- An authorized personal WhatsApp account for live use (offline tests need no account)
 
 Node.js is not required. Docker, remote MCP transport and cloud deployment are
 intentionally out of scope.
@@ -77,11 +77,14 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 
-The `prepare_send_message`, `prepare_reply`, and `prepare_forward` MCP tools
+The `prepare_send_message`, `prepare_reply`, `prepare_forward`, and
+`prepare_reaction` MCP tools
 create pending requests without sending. Replies and forwards bind a snapshot of
 the locally synced source; edited, deleted, unavailable, or oversized sources
 are rejected. Forwarding is currently restricted to ordinary text: media,
 view-once, disappearing and wrapped messages are unsupported.
+For reactions, an empty `text` explicitly removes a reaction; incoming group
+messages require the observed participant ID.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
 action. This path has **not been tested live**. A timeout or send error yields

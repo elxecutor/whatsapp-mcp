@@ -127,6 +127,17 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
+      expect(listed.tools.some((tool) => tool.name === "prepare_reaction")).toBe(true);
+      const absentReaction = await client.callTool({
+        name: "prepare_reaction",
+        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "👍" },
+      });
+      expect(absentReaction.isError).toBe(true);
+      const reactionContent = (absentReaction as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(reactionContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
       const unsupported = await client.callTool({ name: "prepare_edit", arguments: {} });
       expect(unsupported.isError).toBe(true);
       const unsupportedContent = (unsupported as { content?: Array<{ text?: string }> }).content;

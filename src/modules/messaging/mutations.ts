@@ -1,4 +1,4 @@
-import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
+import { BufferJSON, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
@@ -44,10 +44,32 @@ export const forwardActionSchema = z.strictObject({
     sourceJson: messageSnapshot,
   }),
 });
+const reactionKeySchema = z.strictObject({
+  remoteJid: recipientSchema,
+  id: messageIdSchema,
+  fromMe: z.boolean(),
+  participant: z.string().min(1).max(255).nullable(),
+});
+// Empty string explicitly removes the reaction. Otherwise accept one Unicode
+// grapheme containing an emoji, without changing or normalizing it.
+const reactionTextSchema = z.string().refine((value) => {
+  if (value === "") return true;
+  if (Buffer.byteLength(value, "utf8") > 64) return false;
+  return (
+    [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(value)].length === 1 &&
+    /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3)/u.test(value)
+  );
+}, "Use one emoji or an empty string to remove a reaction");
+export const reactionActionSchema = z.strictObject({
+  action: z.literal("reaction"),
+  recipient: recipientSchema,
+  payload: z.strictObject({ key: reactionKeySchema, text: reactionTextSchema }),
+});
 export const mutationActionSchema = z.discriminatedUnion("action", [
   sendActionSchema,
   replyActionSchema,
   forwardActionSchema,
+  reactionActionSchema,
 ]);
 
 export interface TextSender {
@@ -55,6 +77,7 @@ export interface TextSender {
   sendText(recipient: string, text: string): Promise<string | undefined>;
   sendReply?(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined>;
   forwardMessage?(recipient: string, source: WAMessage): Promise<string | undefined>;
+  sendReaction?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
 }
 
 export class MessagingMutations {
@@ -212,9 +235,86 @@ export class MessagingMutations {
     };
   }
 
+  private reactionKey(
+    chat: string,
+    id: string,
+    participant: string,
+  ): z.infer<typeof reactionKeySchema> {
+    const row = this.repo.db
+      .query(
+        `SELECT tombstone_scope,from_me,
+        CASE WHEN length(CAST(message_json AS BLOB)) <= 1048576 THEN message_json END AS bounded_json,
+        length(CAST(message_json AS BLOB)) AS json_bytes
+       FROM messages WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?`,
+      )
+      .get(this.repo.accountId, chat, id, participant) as {
+      tombstone_scope: string | null;
+      from_me: number;
+      bounded_json: string | null;
+      json_bytes: number | null;
+    } | null;
+    if (!row || row.tombstone_scope || row.json_bytes === null) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, "Target message is not available in local data");
+    }
+    if (row.bounded_json === null)
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Target message is too large to inspect safely");
+    let value: WAMessage;
+    try {
+      value = JSON.parse(row.bounded_json, BufferJSON.reviver) as WAMessage;
+    } catch {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Target message is malformed");
+    }
+    const key = value?.key;
+    if (
+      !key ||
+      key.remoteJid !== chat ||
+      key.id !== id ||
+      typeof key.fromMe !== "boolean" ||
+      Number(key.fromMe) !== row.from_me ||
+      (key.participant ?? "") !== participant
+    ) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Target message has an inconsistent key");
+    }
+    if (chat.endsWith("@g.us") && !key.fromMe && !participant) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Incoming group message requires an observed participant",
+      );
+    }
+    return { remoteJid: chat, id, fromMe: key.fromMe, participant: participant || null };
+  }
+
+  prepareReaction(recipient: string, messageId: string, participant: string, text: string) {
+    const reference = z
+      .strictObject({
+        recipient: recipientSchema,
+        messageId: messageIdSchema,
+        participant: z.string().max(255),
+        text: reactionTextSchema,
+      })
+      .safeParse({ recipient, messageId, participant, text });
+    if (!reference.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid reaction or message reference");
+    const key = this.reactionKey(recipient, messageId, participant);
+    const action = reactionActionSchema.parse({
+      action: "reaction",
+      recipient,
+      payload: { key, text },
+    });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        text === ""
+          ? "Review removal of the reaction in the local CLI; preparation does not send."
+          : "Review the reaction and exact target key in the local CLI; preparation does not send.",
+    };
+  }
+
   private outcome(
     id: string,
-    action: "send_message" | "reply" | "forward",
+    action: "send_message" | "reply" | "forward" | "reaction",
     event: "submitted" | "ambiguous",
   ): void {
     this.repo.db
@@ -261,6 +361,25 @@ export class MessagingMutations {
         );
       }
       source = snapshot.message;
+    } else if (parsed.data.action === "reaction") {
+      if (!this.sender.sendReaction)
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Reaction dispatch is unavailable");
+      const key = parsed.data.payload.key;
+      if (key.remoteJid !== parsed.data.recipient) {
+        throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Reaction target differs from recipient");
+      }
+      const observed = this.reactionKey(key.remoteJid, key.id, key.participant ?? "");
+      if (
+        observed.remoteJid !== key.remoteJid ||
+        observed.id !== key.id ||
+        observed.fromMe !== key.fromMe ||
+        observed.participant !== key.participant
+      ) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Reaction target key changed since preparation",
+        );
+      }
     }
     // The transaction commits before dispatch: even a process crash cannot cause an automatic retry.
     const approved = this.gate.consume(id, parsed.data);
@@ -274,6 +393,16 @@ export class MessagingMutations {
       } else if (action.action === "forward") {
         if (!this.sender.forwardMessage || !source) throw new Error("Forward dispatch unavailable");
         dispatch = this.sender.forwardMessage(action.recipient, source);
+      } else if (action.action === "reaction") {
+        if (!this.sender.sendReaction) throw new Error("Reaction dispatch unavailable");
+        const { remoteJid, id: messageId, fromMe, participant } = action.payload.key;
+        const key: WAMessageKey = {
+          remoteJid,
+          id: messageId,
+          fromMe,
+          ...(participant === null ? {} : { participant }),
+        };
+        dispatch = this.sender.sendReaction(action.recipient, key, action.payload.text);
       } else {
         dispatch = this.sender.sendText(action.recipient, action.payload.text);
       }

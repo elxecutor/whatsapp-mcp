@@ -21,6 +21,34 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
+    "prepare_reaction",
+    {
+      description:
+        "Prepare a reaction to an exact locally synced message key. Use an empty text string to remove your reaction. No reaction is sent until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        text: z.string().max(64),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareReaction(args.recipient, args.messageId, args.participant, args.text),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
     "prepare_forward",
     {
       description:
@@ -101,7 +129,7 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use text send, reply, or ordinary text forward. Requires the exact original action.",
+        "Consume a locally approved single-use text send, reply, text forward, or reaction. Requires the exact original action.",
       inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
       annotations: {
         readOnlyHint: false,
@@ -118,7 +146,7 @@ export function registerMessagingMutations(
       }
     },
   );
-  for (const name of ["prepare_edit", "prepare_delete", "prepare_reaction"]) {
+  for (const name of ["prepare_edit", "prepare_delete"]) {
     server.registerTool(
       name,
       {

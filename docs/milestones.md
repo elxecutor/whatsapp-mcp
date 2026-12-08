@@ -243,18 +243,21 @@ inconsistent, or oversized source messages fail closed. The quote snapshot is
 sensitive untrusted content. `prepare_forward` binds a separate destination and
 exact source-chat/message/participant snapshot. It only supports ordinary text;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
-`execute_approved_action` consumes the exact approved action before dispatching
-one text message, quoted reply or forward. A timeout, upstream exception, missing message ID, or outcome
+`prepare_reaction` binds the observed message key and one emoji, or an explicit
+empty string for removal. Incoming group reactions require an observed participant;
+no identity mapping is guessed. `execute_approved_action` consumes the exact
+approved action before dispatching one message, reply, forward or reaction.
+A timeout, upstream exception, missing message ID, or outcome
 audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
 call means submitted, not delivered. Link previews are disabled.
 
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (67 passed, 273 assertions), and
+`bun install --frozen-lockfile`, `bun test` (75 passed, 316 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
-ambiguous errors/timeouts, including quoted replies and forwards. Edit, delete,
-and reaction preparation currently return structured `UNSUPPORTED` rather than
+ambiguous errors/timeouts, including quoted replies, forwards and reactions.
+Edit and delete preparation currently return structured `UNSUPPORTED` rather than
 substituting an action. Bounded message content and all live mutation tests
 remain outstanding. This milestone is not verified.
 
