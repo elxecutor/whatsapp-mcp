@@ -39,9 +39,9 @@ describe("private protocol fields", () => {
       const forward = service.prepareForward("789@s.whatsapp.net", "456@s.whatsapp.net", "id");
       expect(JSON.stringify(forward)).not.toContain("private");
       expect(forward.action.payload.sourceText).toBe("visible");
-      expect(() => service.prepareEdit("456@s.whatsapp.net", "id", "", "edited")).toThrow(
-        expect.objectContaining({ code: "UNSUPPORTED" }),
-      );
+      const edit = service.prepareEdit("456@s.whatsapp.net", "id", "", "edited");
+      expect(JSON.stringify(edit)).not.toContain("private");
+      expect(edit.action.payload.originalText).toBe("visible");
       expect(() => service.prepareDelete("456@s.whatsapp.net", "id", "", "local")).toThrow(
         expect.objectContaining({ code: "UNSUPPORTED" }),
       );

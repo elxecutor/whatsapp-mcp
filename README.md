@@ -100,7 +100,8 @@ create pending requests without sending. Replies bind a hash of the exact
 locally synced snapshot and show the plain-text quote for local review instead
 of returning raw protocol fields. Replies currently support plain text without
 extra quote metadata. Forwarding similarly binds a snapshot hash and plain-text
-preview without exposing raw protocol fields. Edit and delete reject snapshots containing
+preview without exposing raw protocol fields. Edits bind the original text and
+snapshot hash in the same way. Delete rejects snapshots containing
 known private protocol fields or binary values. Edited, deleted, unavailable,
 or oversized sources are rejected. Forwarding is currently restricted to ordinary text: media,
 view-once, disappearing and wrapped messages are unsupported.

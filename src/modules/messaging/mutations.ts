@@ -77,7 +77,9 @@ export const editActionSchema = z.strictObject({
   payload: z.strictObject({
     messageId: messageIdSchema,
     participant: z.string().max(255),
-    originalJson: messageSnapshot,
+    originalHash: z.string().regex(/^[0-9a-f]{64}$/),
+    originalText: z.string().refine((v) => Buffer.byteLength(v, "utf8") <= 4096),
+    originalType: z.enum(["conversation", "extendedTextMessage"]),
     originalTimestampMs: z.number().int().positive().safe(),
     text: textSchema,
   }),
@@ -412,30 +414,10 @@ export class MessagingMutations {
    */
   private editableSource(recipient: string, messageId: string, participant: string) {
     const source = this.sourceMessage(recipient, messageId, participant);
-    if (containsSensitiveMessageFields(source.message)) {
-      throw new AppError(
-        ERROR_CODES.UNSUPPORTED,
-        "Source contains private protocol fields; editing is temporarily unavailable",
-      );
-    }
     if (source.message.key.fromMe !== true) {
       throw new AppError(ERROR_CODES.PERMISSION_DENIED, "Only your own messages can be edited");
     }
-    const content = source.message.message;
-    const keys = content ? Object.keys(content) : [];
-    const ordinaryText =
-      content &&
-      !source.message.key.isViewOnce &&
-      keys.length === 1 &&
-      ((keys[0] === "conversation" && typeof content.conversation === "string") ||
-        (keys[0] === "extendedTextMessage" &&
-          typeof content.extendedTextMessage?.text === "string" &&
-          Object.keys(content.extendedTextMessage).every((key) => key === "text")));
-    if (!ordinaryText)
-      throw new AppError(
-        ERROR_CODES.UNSUPPORTED,
-        "Only outgoing text without additional message metadata can be edited",
-      );
+    const preview = this.replyPreview(source.message);
 
     const timestampMs = this.verifiedTimestamp(source);
     if (this.now() - timestampMs >= 15 * 60_000) {
@@ -444,7 +426,12 @@ export class MessagingMutations {
         "The local 15-minute edit window has expired",
       );
     }
-    return { ...source, timestampMs };
+    return {
+      ...source,
+      timestampMs,
+      originalText: preview.quotedText,
+      originalType: preview.quotedType,
+    };
   }
 
   /** Check the stored UTC timestamp against the original message snapshot. */
@@ -496,7 +483,9 @@ export class MessagingMutations {
       payload: {
         messageId,
         participant,
-        originalJson: source.json,
+        originalHash: this.snapshotHash(source.json),
+        originalText: source.originalText,
+        originalType: source.originalType,
         originalTimestampMs: source.timestampMs,
         text,
       },
@@ -683,7 +672,9 @@ export class MessagingMutations {
         parsed.data.payload.participant,
       );
       if (
-        snapshot.json !== parsed.data.payload.originalJson ||
+        this.snapshotHash(snapshot.json) !== parsed.data.payload.originalHash ||
+        snapshot.originalText !== parsed.data.payload.originalText ||
+        snapshot.originalType !== parsed.data.payload.originalType ||
         snapshot.timestampMs !== parsed.data.payload.originalTimestampMs
       ) {
         throw new AppError(

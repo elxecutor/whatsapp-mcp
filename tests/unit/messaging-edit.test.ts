@@ -46,7 +46,8 @@ describe("approved edits", () => {
     });
     try {
       const p = f.service.prepareEdit(chat, "original", "", "replacement");
-      expect(JSON.parse(p.action.payload.originalJson)).toEqual(original);
+      expect(p.action.payload.originalText).toBe(original.message.conversation);
+      expect(p.action.payload.originalType).toBe("conversation");
       expect(p.action.payload.originalTimestampMs).toBe(NOW - 60_000);
       await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
         code: "APPROVAL_REQUIRED",
@@ -61,7 +62,7 @@ describe("approved edits", () => {
       await expect(
         f.service.execute(p.approval.id, {
           ...p.action,
-          payload: { ...p.action.payload, originalJson: "{}" },
+          payload: { ...p.action.payload, originalHash: "0".repeat(64) },
         }),
       ).rejects.toMatchObject({ code: "APPROVAL_MISMATCH" });
       await expect(
@@ -139,6 +140,40 @@ describe("approved edits", () => {
       });
       expect(f.gate.review(p.approval.id).state).toBe("approved");
       expect(calls).toBe(0);
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test("hides private metadata while binding it to the approval", async () => {
+    const f = setup({
+      canSend: () => true,
+      sendText: async () => undefined,
+      editText: async () => "id",
+    });
+    try {
+      const secret = Buffer.from("private-edit-secret");
+      f.repo.saveMessage(
+        {
+          ...original,
+          message: { conversation: "visible", messageContextInfo: { messageSecret: secret } },
+        },
+        "event",
+      );
+      const p = f.service.prepareEdit(chat, "original", "", "replacement");
+      expect(JSON.stringify(p)).not.toContain(secret.toString("base64"));
+      expect(JSON.stringify(f.gate.review(p.approval.id))).not.toContain(secret.toString("base64"));
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      f.repo.updateMessage(original.key, {
+        message: {
+          conversation: "visible",
+          messageContextInfo: { messageSecret: Buffer.from("changed") },
+        },
+      });
+      await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_MISMATCH",
+      });
+      expect(f.gate.review(p.approval.id).state).toBe("approved");
     } finally {
       f.db.close();
     }

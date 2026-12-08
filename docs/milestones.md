@@ -254,12 +254,12 @@ untrusted. `prepare_forward` binds a separate destination, a hash of the exact
 source snapshot, and a plain-text preview. It only supports plain text without
 extra content metadata;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
-Edit and delete currently reject sources containing known private
+Delete currently rejects sources containing known private
 protocol fields or binary values, pending a similar hash-based migration.
 `prepare_reaction` binds the observed message key and one emoji, or an explicit
 empty string for removal. Incoming group reactions require an observed participant;
-no identity mapping is guessed. `prepare_edit` binds the original message snapshot,
-key, timestamp and replacement. It only permits own plain text with no additional
+no identity mapping is guessed. `prepare_edit` binds the original message snapshot
+hash, plain-text preview, key, timestamp and replacement. It only permits own plain text with no additional
 metadata. The original timestamp must agree with stored UTC timestamp and must
 not be missing, in the future, or at least 15 minutes old, both at preparation
 and immediately before dispatch. This conservative local check follows
@@ -282,7 +282,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (101 passed, 514 assertions), and
+`bun install --frozen-lockfile`, `bun test` (102 passed, 520 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
@@ -315,7 +315,7 @@ cryptographic field. That request was not sent. The resulting transcript cannot 
 withdrawn by this agent and should not be shared. Reply preparation now returns
 only a snapshot hash and restricted text preview, message reads redact known
 private fields and binary data, legacy raw approvals are guarded, forwarding
-also uses a hash and text preview, and edit and delete fail closed on known
+and editing also use a hash and text preview, and delete fails closed on known
 private fields. The original
 reply request expired and must not be used.
 
