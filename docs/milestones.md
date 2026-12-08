@@ -235,8 +235,8 @@ list page to 64 KiB of serialized message JSON; excess content is omitted with
 per-item and page warnings, without dropping IDs or altering cursor progression.
 Oversized single messages cannot yet be retrieved in full. SQLite projects out
 oversized content before loading it into the application. Chat names and sync
-coverage metadata are bounded and omissions are flagged. Tests use fixtures,
-not the user's database.
+coverage metadata are bounded and omissions are flagged. Offline tests use
+fixtures, not the user's database.
 
 The approval gate now has a SQLite migration, account-identity/action/recipient/
 payload/request/expiry binding, pending/approved/rejected/consumed states, and
@@ -280,7 +280,14 @@ consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
 patch and revoke shapes but not live server behavior or local timestamp units.
-All live mutation tests remain outstanding. This milestone is not verified.
+
+Live evidence (2026-12-08): with the user's specified test recipient and explicit
+local CLI approval, one text send was submitted once through MCP. The result
+returned a message ID, and `get_message` observed the matching outgoing record
+with status `PENDING` (1). Delivery and read status were not confirmed. No
+recipient, message content, or message ID is recorded in this ledger. Live
+reply, forwarding, reaction, edit, and both deletion scopes remain untested.
+This milestone is not verified.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

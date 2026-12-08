@@ -8,9 +8,10 @@ SQLite FTS5.
 > connection ownership, event ingestion and read-only connection status are
 > implemented. QR linking, restart and message receipt were exercised with an
 > authorized test account; remote unlink remains unverified.
-> Read-only chat/message tools are available for synced data. Approved text sends,
-> quoted replies, ordinary-text forwards, reactions, text edits and scoped
-> deletions have offline tests but have not been verified live;
+> Read-only chat/message tools are available for synced data. One approved text
+> send was submitted live, but delivery was not confirmed. Quoted replies,
+> ordinary-text forwards, reactions, text edits and scoped deletions have offline
+> tests but have not been verified live;
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
@@ -106,7 +107,8 @@ conservative policy, **not** a statement of WhatsApp's current time limit.
 Submission does not prove recipients' copies were removed.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
-action. This path has **not been tested live**. A timeout or send error yields
+action. Only one approved text submission has been tested live; other mutations
+remain unverified. A timeout or send error yields
 `AMBIGUOUS_SEND`: inspect WhatsApp before deciding what to do; the approval is
 spent and the server never automatically retries. Approval records contain
 sensitive payloads in local plaintext storage; audit entries contain metadata
