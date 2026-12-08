@@ -218,9 +218,34 @@ events observed during this run, not complete history or general reliability.
 
 ---
 
-## Milestone 2 — P0: messaging and approval system — **not started**
+## Milestone 2 — P0: messaging and approval system — **in progress**
 
 Dependencies: Milestone 1.
+
+Plan: (1) implement and test scoped, paginated read-only messaging; (2) build
+transactional exact-bound, single-use approvals confirmed only by a local user;
+(3) add typed mutation adapter and rejection/replay/expiry/ambiguity tests;
+(4) perform separately authorized live tests. No mutation is implemented yet.
+
+Read-only implementation: `list_chats`, `get_chat`, `list_messages`,
+`get_message` and `list_unread` query local SQLite only. They include partial
+coverage warnings; messages are ordered by stable ID, not chronology. Message
+objects are untrusted. Tests use fixtures, not the user's database.
+
+The approval gate now has a SQLite migration, account-identity/action/recipient/
+payload/request/expiry binding, pending/approved/rejected/consumed states, and
+metadata-only audit records. `bun run cli -- approve <request-id>` requires an
+interactive terminal and explicit `APPROVE` or `REJECT`; no `--yes` bypass or MCP
+approval tool exists. The gate is not yet wired to preparation or execution
+tools, and spending an approval alone cannot send anything.
+
+Offline tests cover refusal without approval, expiry, rejection, payload and
+recipient changes, linked-account changes, tampering, replay, and concurrent
+consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
+`bun test` (50 passed, 178 assertions), `bun install --frozen-lockfile`, and
+`bun run smoke:mcp` all passed. Mutation preparation and execution, handling
+ambiguous sends, bounded message content and live mutation tests remain
+outstanding. This milestone is not verified.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

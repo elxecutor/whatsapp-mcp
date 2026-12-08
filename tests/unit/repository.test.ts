@@ -27,10 +27,11 @@ describe("WhatsAppRepository", () => {
     const repository = createRepository();
     expect(repository.db.query("SELECT version FROM schema_migrations").all()).toEqual([
       { version: 1 },
+      { version: 2 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 1,
+      n: 2,
     });
   });
 
