@@ -413,7 +413,8 @@ typecheck, lint and MCP smoke test. No retry was sent.
 Live remove test: a separately authorized and CLI-approved removal was
 submitted once for that member's explicitly observed group participant ID.
 The tool returned `AMBIGUOUS_SEND`; the cause and remote outcome were not
-established. A subsequent partial live member read still showed that participant.
+established. A subsequent partial live member read still showed that participant,
+and the user confirmed the participant remained in WhatsApp.
 No retry was sent. Successful live remove, creation, archive/unarchive and mute
 validation remain pending.
 

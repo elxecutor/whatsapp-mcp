@@ -37,8 +37,9 @@ be prepared for a locally observed group (up to 10 explicit IDs) and requires
 the existing single-use local CLI approval. One live add was submitted and the
 requested phone ID subsequently appeared in group metadata and the user confirmed
 the member appeared in WhatsApp, although its response status could not be matched.
-One separately approved removal returned an ambiguous outcome, and the member
-was still present in a subsequent partial group read; it was not retried.
+One separately approved removal returned an ambiguous outcome; a subsequent
+partial group read and the user's WhatsApp check showed the member remained.
+It was not retried.
 Other group mutations remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. Group creation can likewise be prepared with an exact subject and
