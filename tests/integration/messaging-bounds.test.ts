@@ -32,6 +32,7 @@ describe("bounded messaging over MCP stdio", () => {
     repo.setConnectionState("disconnected", "123@s.whatsapp.net");
     repo.saveContact({ id: "contact@lid", name: "Contact fixture" });
     repo.saveChat({ id: "123@g.us", name: "Group fixture" });
+    repo.saveChat({ id: "own@s.whatsapp.net", name: "Archive fixture" });
     const secret = Buffer.from("integration-private-protocol-secret");
     for (let i = 0; i < 12; i++) {
       repo.saveMessage(
@@ -132,6 +133,23 @@ describe("bounded messaging over MCP stdio", () => {
       expect(
         (executeCreate as { content: Array<{ text: string }> }).content[0]?.text ?? "",
       ).toContain("UNAVAILABLE");
+      for (const name of ["prepare_archive_chat", "prepare_unarchive_chat"] as const) {
+        const prepared = await client.callTool({
+          name,
+          arguments: { recipient: "own@s.whatsapp.net", messageId: "own" },
+        });
+        expect(prepared.isError).toBeFalsy();
+        const raw = (prepared as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+        expect(raw).not.toContain(secret.toString("base64"));
+        const action = JSON.parse(raw) as { data: { approval: { id: string }; action: unknown } };
+        const execution = await client.callTool({
+          name: "execute_approved_action",
+          arguments: { approvalId: action.data.approval.id, action: action.data.action },
+        });
+        expect(
+          (execution as { content: Array<{ text: string }> }).content[0]?.text ?? "",
+        ).toContain("UNAVAILABLE");
+      }
       const result = await client.callTool({
         name: "list_messages",
         arguments: {

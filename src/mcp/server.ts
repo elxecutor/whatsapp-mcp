@@ -2,6 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Config } from "../config";
 import type { Logger } from "../core/logger";
 import type { RuntimeInfo } from "../core/runtime";
+import { registerChatMutations } from "../modules/chats/mutation-tools";
+import { ChatMutations } from "../modules/chats/mutations";
 import { registerContactReads } from "../modules/contacts/tools";
 import { registerGroupMutations } from "../modules/groups/mutation-tools";
 import { GroupMutations } from "../modules/groups/mutations";
@@ -54,8 +56,16 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerConnectionStatusTool(server, deps.repository, deps.lifecycle);
     registerMessagingReads(server, deps.repository, deps.config.maxPageSize);
     const groupMutations = new GroupMutations(deps.repository, deps.lifecycle);
-    registerMessagingMutations(server, deps.repository, deps.lifecycle, groupMutations);
+    const chatMutations = new ChatMutations(deps.repository, deps.lifecycle);
+    registerMessagingMutations(
+      server,
+      deps.repository,
+      deps.lifecycle,
+      groupMutations,
+      chatMutations,
+    );
     registerGroupMutations(server, groupMutations);
+    registerChatMutations(server, chatMutations);
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
   }

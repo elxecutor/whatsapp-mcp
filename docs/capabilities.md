@@ -74,8 +74,8 @@ Status legend for **Upstream**:
 | `prepare_create_group`   | `groupCreate(subject, participants)`                      | Supported     | implemented; offline tested | None                                | Single-use approval; returned group ID does not confirm member joins. |
 | `prepare_add_members`    | `groupParticipantsUpdate(jid, participants, 'add')`       | Supported     | implemented; offline tested | None                                | Exact IDs; up to 10; per-participant status returned.                 |
 | `prepare_remove_members` | `groupParticipantsUpdate(jid, participants, 'remove')`    | Supported     | implemented; offline tested | None                                | Exact IDs; up to 10; server enforces permissions.                     |
-| `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`        | Supported     | not started (M3)            | None                                | Requires last-message list.                                           |
-| `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                     | Supported     | not started (M3)            | None                                | Same.                                                                 |
+| `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`        | Supported     | implemented; offline tested | None                                | Explicit bound message reference; sync may be incomplete.             |
+| `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                     | Supported     | implemented; offline tested | None                                | Explicit bound message reference; sync may be incomplete.             |
 | `prepare_mute_chat`      | `chatModify({ mute: timestamp                             | null }, jid)` | Supported                   | not started (M3)                    | None                                                                  | `null` unmutes; duration is caller-supplied. |
 
 ## Lexical search (Milestone 4)

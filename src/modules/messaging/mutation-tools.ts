@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
+import { type ChatMutations, chatArchiveActionSchema } from "../chats/mutations";
 import {
   type GroupMutations,
   groupCreateActionSchema,
@@ -15,6 +16,7 @@ export function registerMessagingMutations(
   repository: WhatsAppRepository,
   lifecycle?: WhatsAppLifecycle,
   groupMutations?: GroupMutations,
+  chatMutations?: ChatMutations,
 ) {
   const service = new MessagingMutations(
     repository,
@@ -193,7 +195,12 @@ export function registerMessagingMutations(
         "Consume a locally approved single-use messaging or group action. Requires the exact original action.",
       inputSchema: {
         approvalId: z.string().uuid(),
-        action: z.union([mutationActionSchema, groupMutationActionSchema, groupCreateActionSchema]),
+        action: z.union([
+          mutationActionSchema,
+          groupMutationActionSchema,
+          groupCreateActionSchema,
+          chatArchiveActionSchema,
+        ]),
       },
       annotations: {
         readOnlyHint: false,
@@ -204,6 +211,10 @@ export function registerMessagingMutations(
     },
     async (args) => {
       try {
+        if (args.action.action === "archive_chat" || args.action.action === "unarchive_chat") {
+          if (!chatMutations) throw new Error("Chat mutations unavailable");
+          return okResult(await chatMutations.execute(args.approvalId, args.action));
+        }
         if (args.action.action === "create_group") {
           if (!groupMutations) throw new Error("Group mutations unavailable");
           return okResult(await groupMutations.executeCreate(args.approvalId, args.action));

@@ -429,6 +429,24 @@ export class WhatsAppLifecycle {
     );
   }
 
+  canArchiveChat(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  async archiveChat(
+    jid: string,
+    archive: boolean,
+    message: { key: WAMessageKey; messageTimestamp: number },
+  ): Promise<void> {
+    if (!this.canArchiveChat() || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Chat archive is unavailable");
+    }
+    await this.#socket.chatModify({ archive, lastMessages: [message] }, jid);
+  }
+
   /** A revoke is distinct from delete-for-me; the server decides whether it applies. */
   async deleteForEveryone(recipient: string, key: WAMessageKey): Promise<string | undefined> {
     if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {

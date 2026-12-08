@@ -106,6 +106,8 @@ describe("MCP stdio handshake", () => {
         "prepare_add_members",
         "prepare_remove_members",
         "prepare_create_group",
+        "prepare_archive_chat",
+        "prepare_unarchive_chat",
       ]) {
         const tool = listed.tools.find((entry) => entry.name === name);
         expect(tool?.annotations?.readOnlyHint).toBe(false);

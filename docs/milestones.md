@@ -391,7 +391,7 @@ observed JID; missing or duplicate results are null. The server remains
 authoritative on permissions and partial success. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
 `bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
-performed. Archive/unarchive, mute and separately authorized
+performed. Mute and separately authorized
 live mutation validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
@@ -402,6 +402,17 @@ group metadata. Exceptions, timeouts and malformed responses remain ambiguous
 and are not retried. Offline verification: `bun run typecheck`, `bun run lint`,
 `bun test` (118 passed, 661 assertions), `bun run smoke:mcp`, and
 `git diff --check` passed. No live group was created.
+
+`prepare_archive_chat` and `prepare_unarchive_chat` bind an explicit locally
+observed message key, validated UTC timestamp and full snapshot hash without
+returning raw protocol metadata. No claim is made that the selected reference
+is the latest WhatsApp message when sync is partial. The pinned Baileys
+`chatModificationToAppPatch` fixture confirms archive and unarchive patch
+shapes and group participant handling. Rejection, reference changes, timeouts
+and replay fail closed; outcomes remain ambiguous on dispatch errors. Offline
+verification: `bun run typecheck`, `bun run lint`, `bun test` (124 passed,
+701 assertions), `bun run smoke:mcp` and `git diff --check` passed. No archive
+patch was submitted live. Live tests and mute remain pending.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
