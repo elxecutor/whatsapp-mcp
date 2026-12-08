@@ -436,7 +436,12 @@ export class WhatsAppRepository {
   }
 
   private timestampMs(value: unknown): number | null {
-    if (typeof value === "number") return value < 10_000_000_000 ? value * 1000 : value;
+    if (typeof value === "string" && /^\d+$/.test(value)) return this.timestampMs(Number(value));
+    if (typeof value === "number") {
+      if (!Number.isSafeInteger(value) || value <= 0) return null;
+      const milliseconds = value < 10_000_000_000 ? value * 1000 : value;
+      return Number.isSafeInteger(milliseconds) ? milliseconds : null;
+    }
     if (typeof value === "bigint") {
       const asNumber = Number(value);
       return Number.isFinite(asNumber)
@@ -447,7 +452,7 @@ export class WhatsAppRepository {
     }
     if (typeof value === "object" && value !== null && "toNumber" in value) {
       const toNumber = (value as { toNumber?: () => number }).toNumber;
-      if (typeof toNumber === "function") return this.timestampMs(toNumber());
+      if (typeof toNumber === "function") return this.timestampMs(toNumber.call(value));
     }
     return null;
   }

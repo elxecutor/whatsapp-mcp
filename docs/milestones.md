@@ -282,7 +282,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (102 passed, 520 assertions), and
+`bun install --frozen-lockfile`, `bun test` (103 passed, 522 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
@@ -308,6 +308,12 @@ arrived with a forwarded label. No protocol delivery receipt was verified.
 No recipient, message content, or message ID is recorded in this ledger. Live
 edit and both deletion scopes remain untested.
 This milestone is not verified.
+
+Live edit preparation stopped before dispatch because the outgoing test message
+had a missing indexed timestamp despite a decimal-string timestamp in its stored
+snapshot. Ingestion now normalizes safe decimal strings and preserves the receiver
+when converting Long objects; offline tests pass. Existing missing timestamps
+are not automatically backfilled. The fix has not yet been verified live.
 
 Security finding during live reply preparation: the earlier implementation
 returned the raw quoted snapshot through MCP, including a per-message
