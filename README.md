@@ -114,6 +114,16 @@ data/                 ignored runtime data
 | `bun run smoke:mcp`                | Real stdio MCP handshake and tool call |
 | `bun run scripts/check-runtime.ts` | Bun/Baileys/WebCrypto/WebSocket probe  |
 
+## Continuous integration and releases
+
+GitHub Actions runs typecheck, lint, offline tests, the real stdio MCP smoke
+test and the runtime probe on every pull request and on pushes to `main`
+(`.github/workflows/ci.yml`). Pushing a `v*` tag runs the same checks and creates
+a GitHub release with generated notes (`.github/workflows/release.yml`).
+
+`main` is protected: no force pushes or deletions, required status checks, and
+changes land through pull requests.
+
 ## Documentation
 
 - [Milestone ledger and evidence](docs/milestones.md)
