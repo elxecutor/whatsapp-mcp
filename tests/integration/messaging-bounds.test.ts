@@ -43,6 +43,17 @@ describe("bounded messaging over MCP stdio", () => {
         "event",
       );
     }
+    repo.saveMessage(
+      {
+        key: { remoteJid: "own@s.whatsapp.net", id: "own", fromMe: true },
+        messageTimestamp: Math.floor(Date.now() / 1000) - 1,
+        message: {
+          conversation: "safe review fixture",
+          messageContextInfo: { messageSecret: secret },
+        },
+      },
+      "event",
+    );
     db.close();
 
     const env: Record<string, string> = {};
@@ -123,6 +134,38 @@ describe("bounded messaging over MCP stdio", () => {
       expect(preparedRaw).not.toContain("messageSecret");
       expect(preparedRaw).toContain("quotedHash");
       expect(preparedRaw).toContain("quoted fixture");
+      for (const [name, args, hashField] of [
+        [
+          "prepare_forward",
+          { recipient: "other@s.whatsapp.net", sourceChat: "own@s.whatsapp.net", messageId: "own" },
+          "sourceHash",
+        ],
+        [
+          "prepare_edit",
+          { recipient: "own@s.whatsapp.net", messageId: "own", text: "replacement" },
+          "originalHash",
+        ],
+        [
+          "prepare_delete",
+          { recipient: "own@s.whatsapp.net", messageId: "own", scope: "local" },
+          "originalHash",
+        ],
+        [
+          "prepare_delete",
+          { recipient: "own@s.whatsapp.net", messageId: "own", scope: "everyone" },
+          "originalHash",
+        ],
+      ] as const) {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError).toBeFalsy();
+        const raw = (result as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+        expect(raw).toContain("safe review fixture");
+        expect(raw).toContain(hashField);
+        expect(raw).not.toContain(secret.toString("base64"));
+        expect(raw).not.toContain("messageSecret");
+        expect(raw).not.toContain("originalJson");
+        expect(raw).not.toContain("sourceJson");
+      }
     } finally {
       await client.close();
       await rm(dir, { recursive: true, force: true });

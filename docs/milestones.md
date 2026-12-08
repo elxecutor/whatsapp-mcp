@@ -281,8 +281,10 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (104 passed, 528 assertions), and
-`bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
+`bun install --frozen-lockfile`, `bun test` (104 passed, 556 assertions), and
+`bun run smoke:mcp` all passed. MCP stdio integration tests verify that
+preparing reply, forward, edit and both deletion scopes does not expose a
+fixture protocol secret or raw source snapshots. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
 patch and revoke shapes but not live server behavior or local timestamp units.
@@ -313,8 +315,10 @@ and remained in the recipient's chat. A separately approved delete-for-everyone
 was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
-This milestone remains in progress: other supported variants have not been
-separately validated live, and the documented restrictions remain.
+This milestone remains in progress: supported group-message variants, including
+incoming group reactions, have not been separately validated live. Milestone 1
+also remains in progress; remote unlink is unverified. The documented
+restrictions remain.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored
