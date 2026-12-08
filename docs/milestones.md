@@ -284,8 +284,10 @@ patch and revoke shapes but not live server behavior or local timestamp units.
 Live evidence (2026-12-08): with the user's specified test recipient and explicit
 local CLI approval, one text send was submitted once through MCP. The result
 returned a message ID, and `get_message` observed the matching outgoing record
-with status `PENDING` (1). Delivery and read status were not confirmed. No
-recipient, message content, or message ID is recorded in this ledger. Live
+with status `PENDING` (1). The user subsequently reported that the message
+arrived; this is user-reported receipt, not a separately observed protocol
+delivery or read receipt. No recipient, message content, or message ID is
+recorded in this ledger. Live
 reply, forwarding, reaction, edit, and both deletion scopes remain untested.
 This milestone is not verified.
 
