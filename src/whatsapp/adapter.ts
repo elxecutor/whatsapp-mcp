@@ -1,4 +1,5 @@
 import makeWASocket, { type AuthenticationState } from "@whiskeysockets/baileys";
+import { silentBaileysLogger } from "./baileys-logger";
 
 export interface SocketEvents {
   on(event: "connection.update", listener: (update: Record<string, unknown>) => void): void;
@@ -30,6 +31,7 @@ export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;
 export const baileysSocketFactory: SocketFactory = (auth) => {
   return makeWASocket({
     auth,
+    logger: silentBaileysLogger,
     printQRInTerminal: false,
     markOnlineOnConnect: false,
   }) as unknown as SocketAdapter;
