@@ -366,6 +366,11 @@ IDs are omitted and results carry partial-data warnings. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (107 passed, 586 assertions),
 and `bun run smoke:mcp` passed. Contact types were checked against the pinned
 Baileys `lib/Types/Contact.d.ts`.
+On the linked account, read-only MCP checks listed two local records, fetched
+one by its exact observed ID and found that same ID through literal search;
+all calls succeeded and list/search reported partial data. No contact IDs or
+names were recorded in this ledger. This checks consistency, not completeness
+or independent correctness of the address book.
 
 Group reads now provide a locally synced `list_groups` and live `get_group` /
 `list_group_members` for groups already present in this account's local data.
@@ -378,8 +383,8 @@ Network failures, permission errors, malformed responses and timeouts fail close
 and `bun run smoke:mcp` passed. In a read-only live check against the authorized
 test group, its local listing and live subject matched; two one-member pages
 returned distinct members with partial-data warnings. No identifiers, member
-details or group settings were recorded in this ledger. Live contact reads,
-group mutations, and the milestone gate remain pending.
+details or group settings were recorded in this ledger. Live group mutations
+and the milestone gate remain pending.
 
 `prepare_add_members` and `prepare_remove_members` now bind the exact locally
 observed group and 1–10 explicit, distinct participant JIDs to the existing
