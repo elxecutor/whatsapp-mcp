@@ -40,15 +40,16 @@ the member appeared in WhatsApp, although its response status could not be match
 One removal returned an ambiguous outcome; a subsequent partial group read and
 the user's WhatsApp check showed the member remained. After an admin change, a
 separately approved removal returned status 200; a later partial group read
-no longer showed the member. No automatic retry occurred.
+no longer showed the member, and the user confirmed removal. No automatic retry
+occurred.
 Other group mutations remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. Group creation can likewise be prepared with an exact subject and
 participant IDs, but has only been tested offline. Archive/unarchive preparation
 requires an explicitly selected, timestamped local message reference; partial
 sync means it is not guaranteed to be the latest WhatsApp message. One approved
-archive patch was accepted and a partial local chat read showed archived state;
-user confirmation and live unarchive remain pending. `prepare_mute_chat` accepts a future UTC Unix
+archive patch was accepted; a partial local chat read showed archived state and
+the user confirmed it in WhatsApp. Live unarchive remains pending. `prepare_mute_chat` accepts a future UTC Unix
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
 permanent mute is unsupported. Mute/unmute are offline-tested only.
 

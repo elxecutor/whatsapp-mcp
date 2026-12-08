@@ -422,7 +422,7 @@ cause of the earlier ambiguous outcome.
 No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
-read no longer included the participant. User confirmation remains pending.
+read no longer included the participant. The user confirmed removal in WhatsApp.
 Live creation, unarchive and mute validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
@@ -444,8 +444,9 @@ and replay fail closed; outcomes remain ambiguous on dispatch errors. Offline
 verification: `bun run typecheck`, `bun run lint`, `bun test` (124 passed,
 701 assertions), `bun run smoke:mcp` and `git diff --check` passed. A separately
 approved live archive patch was submitted once for the dedicated test group;
-the tool reported acceptance and a subsequent partial local chat read showed
-`archived: 1`. User confirmation and live unarchive remain pending.
+the tool reported acceptance, a subsequent partial local chat read showed
+`archived: 1`, and the user confirmed the chat appeared in Archived. Live
+unarchive remains pending.
 
 `prepare_mute_chat` binds the exact chat and a future Unix epoch millisecond
 end time, or explicit null for unmute, with the same single-use approval gate.
