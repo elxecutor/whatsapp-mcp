@@ -402,8 +402,9 @@ Live add test: one separately CLI-approved add was submitted once to the
 dedicated test group. The tool returned a null status for the requested phone
 JID because no response row matched it exactly. A subsequent live metadata read
 showed the requested phone JID as an explicitly reported `phoneNumber` on a
-group member; the group count had increased. This is an observed membership
-result, not a recovered server status or independently verified notification.
+group member; the group count had increased. The user also confirmed the person
+appeared in WhatsApp. This is not a recovered server status or independently
+verified notification.
 The implementation now retains bounded unmatched server JID/status pairs without
 inferring that they are aliases of a requested participant; raw nodes remain
 withheld. Offline regression: `bun test` (131 passed, 742 assertions), plus

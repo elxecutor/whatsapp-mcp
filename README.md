@@ -35,8 +35,9 @@ List, exact lookup and search were also checked for consistency on linked-accoun
 contact data, not for address-book completeness. Adding or removing group members can
 be prepared for a locally observed group (up to 10 explicit IDs) and requires
 the existing single-use local CLI approval. One live add was submitted and the
-requested phone ID subsequently appeared in group metadata, although its
-response status could not be matched. Other group mutations remain live-untested;
+requested phone ID subsequently appeared in group metadata and the user confirmed
+the member appeared in WhatsApp, although its response status could not be matched.
+Other group mutations remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. Group creation can likewise be prepared with an exact subject and
 participant IDs, but has only been tested offline. Archive/unarchive preparation
