@@ -67,9 +67,10 @@ bun run cli -- purge
 ```
 
 `link` displays the pairing QR in that terminal only and holds the single-owner
-lock while connected. Stop the MCP server before using a lifecycle command if
-it owns the connection. `unlink` confirms server logout when online and only
-removes local auth after that succeeds; if offline, it retains credentials.
+lock while connected. It requires an interactive terminal so QR data cannot be
+captured in a redirected log. Stop the MCP server before using a lifecycle
+command if it owns the connection. `unlink` confirms server logout when online
+and only removes local auth after that succeeds; if offline, it retains credentials.
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 

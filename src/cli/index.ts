@@ -145,6 +145,11 @@ async function main(): Promise<void> {
     }
 
     if (command === "link") {
+      if (!stdin.isTTY || !stdout.isTTY) {
+        throw new Error(
+          "QR linking requires an interactive terminal so the pairing code cannot be captured in logs.",
+        );
+      }
       const timeoutIndex = args.indexOf("--timeout-seconds");
       const timeoutSeconds = timeoutIndex >= 0 ? Number(args[timeoutIndex + 1]) : 120;
       if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) {

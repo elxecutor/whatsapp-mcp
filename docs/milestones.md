@@ -131,11 +131,15 @@ Dependencies: Milestone 0.
   updates, receipts, chat/contact events and deletion tombstones. Stable key is
   account/chat/message/participant; replays do not resurrect tombstones.
 - CLI: `status`, `link`, `unlink`, `purge`; QR is rendered only in the local
-  `link` terminal, not MCP stdout/logs. Unlink requires confirmed server logout
-  before deleting credentials; offline failure retains credentials.
+  interactive `link` terminal, not MCP stdout/logs. Non-TTY linking is refused
+  so QR data cannot be redirected into logs. Unlink requires confirmed server
+  logout before deleting credentials; offline failure retains credentials.
 - MCP read-only `connection_status` tool with identity and history coverage;
   MCP starts a connection only when credentials are already present.
 - Tests use an injected fake socket; no network or WhatsApp mutations are used.
+- Baileys' default Pino logger is replaced with a silent logger because its
+  protocol debug output can include pairing/session details. Application
+  structured logs remain redacted.
 
 ### Verification
 
@@ -145,7 +149,7 @@ bun run typecheck
 bun run lint
   -> pass (full run below)
 bun test
-  -> 40 pass, 0 fail, 137 assertions across 12 files
+  -> 42 pass, 0 fail, 144 assertions across 14 files
 bun run smoke:mcp
   -> pass with repository initialized; server_health and connection_status verified
 bun run cli -- status (temporary private data dir)
@@ -154,6 +158,12 @@ bun run cli -- purge --yes (temporary private data dir)
   -> pass; account-scoped local records removed
 bun install --frozen-lockfile
   -> pass; lockfile unchanged
+WHATSAPP_MCP_LIVE_TESTS=1 bun run scripts/live-connection-test.ts
+  -> PASS: stored credentials survived a new MCP process; connection reached
+     open; messages sent by app: 0
+WHATSAPP_MCP_LIVE_TESTS=1 bun run scripts/live-receive-test.ts
+  -> PASS: user manually sent a harmless inbound test message; incremental
+     message event observed; content was not printed; app sent 0 messages
 ```
 
 The offline tests verify SQLite migration idempotence, credential and binary
@@ -162,31 +172,49 @@ normalization, tombstone replay protection, history coverage, QR callback,
 connection identity, transient reconnect, terminal logout behavior, lock
 exclusion and stale-lock recovery.
 
-### Live gate — pending
+### Live gate — partial
 
-No authorized secondary WhatsApp account was provided or linked. Therefore the
-following acceptance criteria are **not verified**:
+Using the user-authorized test account on 2026-12-08:
 
-- QR linking against the live WhatsApp service under Bun.
-- Receiving a message, restarting without relinking, and reconnecting.
-- Remote unlink/logout behavior.
+- QR link completed under Bun 1.4.5 / Baileys 7.1.1 and the connection reached
+  `open`.
+- Baileys' `restartRequired` path occurred during initial pairing; the lifecycle
+  created a new socket and reached `open`.
+- A separate MCP process restarted from persisted credentials and reached
+  `open` without showing another QR.
+- A user-sent inbound message produced a live incremental ingestion event. The
+  test observer read only counts/metadata and printed no content. The message
+  itself is stored locally in the plaintext SQLite database, consistent with
+  configured ingestion.
+- The app sent no messages.
+- Live remote unlink/logout has **not** been tested; it is a destructive
+  account-side action and needs separate explicit approval.
+
+**Security incident/remediation:** the first pairing attempt used Baileys'
+default logger, which wrote raw protocol diagnostics—including ephemeral
+pairing material and account identifiers—to the captured shell output. Pairing
+completed and the connection reached `open` before the process was terminated.
+The captured local shell-output artifact was sanitized. Baileys logging is now disabled in the adapter, an offline
+regression test covers the silent logger, and CLI linking refuses non-TTY
+execution so QR output cannot be redirected into logs. The earlier tool
+transcript itself cannot be withdrawn by this agent; do not share it. The QR
+was consumed during successful pairing. If concerned, remove this companion
+device from WhatsApp's Linked Devices.
 
 Baileys 7.1.1 declares Node >=20, while this project is constrained to Bun.
-Offline import and fake-socket tests are not evidence that the live protocol
-works under Bun. Do not mark this milestone verified until the live gate is
-performed with an authorized account.
+Live pairing, event ingestion and restart have now been demonstrated under Bun,
+but unlink remains unverified. The live test proves only the account/session and
+events observed during this run, not complete history or general reliability.
 
 ### Remaining risks / next
 
-- Live confirmation is required before `bun run cli -- link`; do not use the
-  user's primary account without explicit authorization.
 - Connection lock process recovery and SQLite disk-error behavior need further
   hardening at Milestone 9.
 - Local auth and messages are plaintext inside a permission-restricted data
   directory.
-- Proceed to Milestone 2 only after the user elects to defer/accept the pending
-  live gate; the strict dependency order keeps messaging dependent on the
-  still-unverified live connection.
+- `unlink` remains untested online; obtain separate approval before invoking it.
+- Confirm whether to defer online unlink and proceed to Milestone 2, or test
+  unlink first. Do not silently log out the linked test device.
 
 ---
 
