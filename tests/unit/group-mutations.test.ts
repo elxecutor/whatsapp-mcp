@@ -233,4 +233,24 @@ describe("approved group participant mutations", () => {
       f.db.close();
     }
   });
+
+  test("preserves unmatched server statuses without inferring aliases or leaking raw content", async () => {
+    const f = setup({
+      canUpdateGroupParticipants: () => true,
+      updateGroupParticipants: async () => [
+        { jid: "999@lid", status: "200", content: { secret: "private-node" } },
+      ],
+    });
+    try {
+      const p = f.service.prepare("add_members", "123@g.us", ["123@s.whatsapp.net"]);
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      const result = await f.service.execute(p.approval.id, p.action);
+      expect(result.results).toEqual([{ jid: "123@s.whatsapp.net", status: null }]);
+      expect(result.unmatchedResults).toEqual([{ jid: "999@lid", status: "200" }]);
+      expect(result.unmatchedTruncated).toBe(false);
+      expect(JSON.stringify(result)).not.toContain("private-node");
+    } finally {
+      f.db.close();
+    }
+  });
 });

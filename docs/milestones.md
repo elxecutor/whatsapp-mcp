@@ -396,8 +396,19 @@ observed JID; missing or duplicate results are null. The server remains
 authoritative on permissions and partial success. Offline verification:
 `bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
 `bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
-performed. Separately authorized
-live mutation validation remain pending.
+performed at that point.
+
+Live add test: one separately CLI-approved add was submitted once to the
+dedicated test group. The tool returned a null status for the requested phone
+JID because no response row matched it exactly. A subsequent live metadata read
+showed the requested phone JID as an explicitly reported `phoneNumber` on a
+group member; the group count had increased. This is an observed membership
+result, not a recovered server status or independently verified notification.
+The implementation now retains bounded unmatched server JID/status pairs without
+inferring that they are aliases of a requested participant; raw nodes remain
+withheld. Offline regression: `bun test` (131 passed, 742 assertions), plus
+typecheck, lint and MCP smoke test. No retry was sent. Live remove, creation,
+archive/unarchive and mute validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all

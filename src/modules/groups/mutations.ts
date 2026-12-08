@@ -176,12 +176,27 @@ export class GroupMutations {
             : null;
         return { jid, status };
       });
+      // Baileys can report a participant using a different observed JID. Do
+      // not guess whether it aliases a requested ID, but preserve bounded
+      // server-reported statuses so callers can inspect the response.
+      const unmatchedRows = rows.filter(
+        (row) => !row?.jid || !action.payload.participants.includes(row.jid),
+      );
+      const unmatchedResults = unmatchedRows.slice(0, 20).map((row) => ({
+        jid: row && participant.safeParse(row.jid).success ? row.jid : null,
+        status:
+          row && typeof row.status === "string" && /^[0-9]{3}$/.test(row.status)
+            ? row.status
+            : null,
+      }));
       this.audit(id, action.action, "submitted");
       return {
         status: "submitted",
         results,
+        unmatchedResults,
+        unmatchedTruncated: unmatchedRows.length > 20,
         warning:
-          "Statuses are server-reported per participant; null means missing or inconsistent. Inspect the group before any further action.",
+          "Statuses are server-reported; null means missing or inconsistent. Unmatched IDs are not assumed to identify requested participants. Inspect the group before further action.",
       };
     } catch {
       try {
