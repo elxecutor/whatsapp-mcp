@@ -237,17 +237,20 @@ payload/request/expiry binding, pending/approved/rejected/consumed states, and
 metadata-only audit records. `bun run cli -- approve <request-id>` requires an
 interactive terminal and explicit `APPROVE` or `REJECT`; no `--yes` bypass or MCP
 approval tool exists. `prepare_send_message` creates a pending action;
-`execute_approved_action` consumes the exact approved action before dispatching
-one text message. A timeout, upstream exception, missing message ID, or outcome
+`prepare_reply` binds the exact account-scoped, same-chat message JSON snapshot,
+including its key and content, into the approval; missing, deleted, altered,
+inconsistent, or oversized source messages fail closed. The quote snapshot is
+sensitive untrusted content. `execute_approved_action` consumes the exact
+approved action before dispatching one text message or quoted reply. A timeout, upstream exception, missing message ID, or outcome
 audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
 call means submitted, not delivered. Link previews are disabled.
 
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (54 passed, 201 assertions), and
+`bun install --frozen-lockfile`, `bun test` (60 passed, 235 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
-ambiguous errors/timeouts. Reply, forward, edit, delete,
+ambiguous errors/timeouts, including quoted replies. Forward, edit, delete,
 and reaction preparation currently return structured `UNSUPPORTED` rather than
 substituting an action. Bounded message content and all live mutation tests
 remain outstanding. This milestone is not verified.

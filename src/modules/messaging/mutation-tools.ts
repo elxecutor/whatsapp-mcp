@@ -4,7 +4,7 @@ import { AppError, ERROR_CODES } from "../../core/errors";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
-import { MessagingMutations, sendActionSchema } from "./mutations";
+import { MessagingMutations, mutationActionSchema } from "./mutations";
 
 export function registerMessagingMutations(
   server: McpServer,
@@ -18,6 +18,34 @@ export function registerMessagingMutations(
       sendText: async () => {
         throw new Error("No connection owner");
       },
+    },
+  );
+  server.registerTool(
+    "prepare_reply",
+    {
+      description:
+        "Prepare a reply to an exact locally synced message snapshot; no message is sent. The complete quote must be reviewed locally.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        text: z.string().min(1).max(4096),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareReply(args.recipient, args.text, args.messageId, args.participant),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
     },
   );
   server.registerTool(
@@ -45,8 +73,8 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use text-send action and submit it once. Requires the exact original action.",
-      inputSchema: { approvalId: z.string().uuid(), action: sendActionSchema },
+        "Consume a locally approved single-use text send or reply and submit it once. Requires the exact original action.",
+      inputSchema: { approvalId: z.string().uuid(), action: mutationActionSchema },
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -62,13 +90,7 @@ export function registerMessagingMutations(
       }
     },
   );
-  for (const name of [
-    "prepare_reply",
-    "prepare_forward",
-    "prepare_edit",
-    "prepare_delete",
-    "prepare_reaction",
-  ]) {
+  for (const name of ["prepare_forward", "prepare_edit", "prepare_delete", "prepare_reaction"]) {
     server.registerTool(
       name,
       {

@@ -3,6 +3,7 @@ import {
   DisconnectReason,
   initAuthCreds,
   makeCacheableSignalKeyStore,
+  type WAMessage,
 } from "@whiskeysockets/baileys";
 import { AppError, ERROR_CODES } from "../core/errors";
 import type { Logger } from "../core/logger";
@@ -315,6 +316,15 @@ export class WhatsAppLifecycle {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
     }
     const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Quote only the approved message snapshot; never fetch a link preview. */
+  async sendReply(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null }, { quoted });
     return sent?.key.id ?? undefined;
   }
 

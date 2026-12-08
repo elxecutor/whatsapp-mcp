@@ -1,27 +1,48 @@
+import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
 import type { WhatsAppRepository } from "../../storage/repository";
 
-const recipient = z
+const recipientSchema = z
   .string()
   .min(3)
   .max(255)
   .regex(/^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/);
-const text = z
+const textSchema = z
   .string()
   .min(1)
   .refine((v) => Buffer.byteLength(v, "utf8") <= 4096, "Text exceeds 4096 bytes");
 export const sendActionSchema = z.strictObject({
   action: z.literal("send_message"),
-  recipient,
-  payload: z.strictObject({ text }),
+  recipient: recipientSchema,
+  payload: z.strictObject({ text: textSchema }),
 });
 export type SendAction = z.infer<typeof sendActionSchema>;
+const messageIdSchema = z.string().min(1).max(255);
+const quotedSnapshot = z
+  .string()
+  .min(2)
+  .refine((v) => Buffer.byteLength(v, "utf8") <= 24_000);
+export const replyActionSchema = z.strictObject({
+  action: z.literal("reply"),
+  recipient: recipientSchema,
+  payload: z.strictObject({
+    text: textSchema,
+    messageId: messageIdSchema,
+    participant: z.string().max(255),
+    quotedJson: quotedSnapshot,
+  }),
+});
+export const mutationActionSchema = z.discriminatedUnion("action", [
+  sendActionSchema,
+  replyActionSchema,
+]);
 
 export interface TextSender {
   canSend(): boolean;
   sendText(recipient: string, text: string): Promise<string | undefined>;
+  sendReply?(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined>;
 }
 
 export class MessagingMutations {
@@ -50,32 +71,134 @@ export class MessagingMutations {
     };
   }
 
-  private outcome(id: string, event: "submitted" | "ambiguous"): void {
+  private quote(
+    recipient: string,
+    id: string,
+    participant: string,
+  ): { json: string; message: WAMessage } {
+    const row = this.repo.db
+      .query(
+        `SELECT message_json, tombstone_scope, from_me FROM messages
+       WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?`,
+      )
+      .get(this.repo.accountId, recipient, id, participant) as {
+      message_json: string | null;
+      tombstone_scope: string | null;
+      from_me: number;
+    } | null;
+    if (!row || row.tombstone_scope || !row.message_json) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, "Quoted message is not available in local data");
+    }
+    if (Buffer.byteLength(row.message_json, "utf8") > 24_000) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Quoted message is too large to approve safely");
+    }
+    let message: WAMessage;
+    try {
+      message = JSON.parse(row.message_json, BufferJSON.reviver) as WAMessage;
+    } catch {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Quoted message is malformed");
+    }
+    if (
+      !message ||
+      typeof message !== "object" ||
+      !message.key ||
+      message.key.remoteJid !== recipient ||
+      message.key.id !== id ||
+      (message.key.participant ?? "") !== participant ||
+      typeof message.key.fromMe !== "boolean" ||
+      Number(message.key.fromMe) !== row.from_me ||
+      !message.message ||
+      typeof message.message !== "object"
+    ) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Quoted message lacks a consistent message key or content",
+      );
+    }
+    return { json: row.message_json, message };
+  }
+
+  prepareReply(recipient: string, text: string, messageId: string, participant = "") {
+    // Validate the caller-controlled reference before looking up local records.
+    const reference = z
+      .strictObject({
+        recipient: recipientSchema,
+        text: textSchema,
+        messageId: messageIdSchema,
+        participant: z.string().max(255),
+      })
+      .safeParse({ recipient, text, messageId, participant });
+    if (!reference.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid reply reference or text");
+    const quoted = this.quote(recipient, messageId, participant);
+    const action = replyActionSchema.parse({
+      action: "reply",
+      recipient,
+      payload: { text, messageId, participant, quotedJson: quoted.json },
+    });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        "Review the exact reply and quoted snapshot in the local CLI; preparation does not send.",
+    };
+  }
+
+  private outcome(
+    id: string,
+    action: "send_message" | "reply",
+    event: "submitted" | "ambiguous",
+  ): void {
     this.repo.db
       .query(
-        "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,'send_message',?,?)",
+        "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",
       )
-      .run(id, this.repo.accountId, event, Date.now());
+      .run(id, this.repo.accountId, action, event, Date.now());
   }
 
   async execute(id: string, input: unknown) {
-    const parsed = sendActionSchema.safeParse(input);
-    if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid send action");
+    const parsed = mutationActionSchema.safeParse(input);
+    if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid messaging action");
     if (!this.sender.canSend())
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    let quote: WAMessage | undefined;
+    if (parsed.data.action === "reply") {
+      if (!this.sender.sendReply)
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Reply dispatch is unavailable");
+      const snapshot = this.quote(
+        parsed.data.recipient,
+        parsed.data.payload.messageId,
+        parsed.data.payload.participant,
+      );
+      if (snapshot.json !== parsed.data.payload.quotedJson) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Quoted message changed since preparation",
+        );
+      }
+      quote = snapshot.message;
+    }
     // The transaction commits before dispatch: even a process crash cannot cause an automatic retry.
     const approved = this.gate.consume(id, parsed.data);
-    const action = sendActionSchema.parse(approved);
+    const action = mutationActionSchema.parse(approved);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      let dispatch: Promise<string | undefined>;
+      if (action.action === "reply") {
+        if (!this.sender.sendReply || !quote) throw new Error("Reply dispatch unavailable");
+        dispatch = this.sender.sendReply(action.recipient, action.payload.text, quote);
+      } else {
+        dispatch = this.sender.sendText(action.recipient, action.payload.text);
+      }
       const messageId = await Promise.race([
-        this.sender.sendText(action.recipient, action.payload.text),
+        dispatch,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
         }),
       ]);
       if (!messageId) throw new Error("send returned no message ID");
-      this.outcome(id, "submitted");
+      this.outcome(id, action.action, "submitted");
       return {
         status: "submitted",
         messageId,
@@ -84,7 +207,7 @@ export class MessagingMutations {
       };
     } catch {
       try {
-        this.outcome(id, "ambiguous");
+        this.outcome(id, action.action, "ambiguous");
       } catch {
         /* Consumed remains durable if audit fails. */
       }

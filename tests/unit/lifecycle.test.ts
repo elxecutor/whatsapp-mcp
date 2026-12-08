@@ -1,6 +1,11 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AuthenticationState } from "@whiskeysockets/baileys";
+import type {
+  AnyMessageContent,
+  AuthenticationState,
+  MiscMessageGenerationOptions,
+  WAMessage,
+} from "@whiskeysockets/baileys";
 import { createNullLogger } from "../../src/core/logger";
 import { WhatsAppRepository } from "../../src/storage/repository";
 import type { SocketAdapter, SocketEvents, SocketFactory } from "../../src/whatsapp/adapter";
@@ -34,6 +39,8 @@ class FakeSocket implements SocketAdapter {
   connectCalls = 0;
   endCalls = 0;
   logoutCalls = 0;
+  sent: Array<{ jid: string; content: AnyMessageContent; options?: MiscMessageGenerationOptions }> =
+    [];
 
   emit(event: EventName, data: unknown): void {
     for (const listener of this.listeners.get(event) ?? []) listener(data as never);
@@ -50,6 +57,15 @@ class FakeSocket implements SocketAdapter {
 
   async logout(): Promise<void> {
     this.logoutCalls += 1;
+  }
+
+  async sendMessage(
+    jid: string,
+    content: AnyMessageContent,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage> {
+    this.sent.push({ jid, content, ...(options ? { options } : {}) });
+    return { key: { remoteJid: jid, id: "fixture-sent", fromMe: true } };
   }
 }
 
@@ -88,6 +104,38 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("passes exact quoted message and disables link previews when replying", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const quoted: WAMessage = {
+        key: { remoteJid: "chat@s.whatsapp.net", id: "quoted", fromMe: false },
+        message: { conversation: "fixture" },
+      };
+      expect(await lifecycle.sendReply("chat@s.whatsapp.net", "reply", quoted)).toBe(
+        "fixture-sent",
+      );
+      expect(socket.sent).toEqual([
+        {
+          jid: "chat@s.whatsapp.net",
+          content: { text: "reply", linkPreview: null },
+          options: { quoted },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("initializes auth for explicit link, persists QR state and identity on open", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];
