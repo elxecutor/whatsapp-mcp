@@ -301,7 +301,8 @@ as a quote; protocol delivery and read receipts were not independently confirmed
 A separately approved reaction was submitted once, and the user confirmed it
 appeared on the original message. A separately approved removal was submitted
 once, and the user confirmed it disappeared; a protocol delivery receipt was
-not observed.
+not observed. In a separate authorized group test, a reaction to an incoming
+message with an observed participant ID was submitted once and user-confirmed.
 A separately approved forward of an own message was submitted once; the user
 reported it arrived without a forwarded label. The pinned Baileys
 `generateForwardMessageContent` intentionally omits that label for own messages
@@ -315,9 +316,8 @@ and remained in the recipient's chat. A separately approved delete-for-everyone
 was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
-This milestone remains in progress: supported group-message variants, including
-incoming group reactions, have not been separately validated live. Milestone 1
-also remains in progress; remote unlink is unverified. The documented
+This milestone remains in progress: other supported group-message variants have
+not been separately validated live. Milestone 1 also remains in progress; remote unlink is unverified. The documented
 restrictions remain.
 
 Live edit preparation stopped before dispatch because the outgoing test message
