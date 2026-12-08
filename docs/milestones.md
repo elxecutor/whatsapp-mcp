@@ -419,8 +419,11 @@ Afterwards a read-only metadata check matched the linked account's
 device-normalized observed ID to one group member with no admin role reported.
 This is consistent with a permission limitation but does not establish the
 cause of the earlier ambiguous outcome.
-No retry was sent. Successful live remove, creation, archive/unarchive and mute
-validation remain pending.
+No automatic retry was sent. After the linked account was observed as an admin,
+the user separately authorized and CLI-approved a new removal. It was submitted
+once; Baileys returned participant status `200`, and a subsequent partial member
+read no longer included the participant. User confirmation remains pending.
+Live creation, archive/unarchive and mute validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
