@@ -16,8 +16,8 @@ SQLite FTS5.
 > arrived without a forwarded label, as the user reported; a separately approved
 > incoming-message forward arrived with the label. One edit was submitted and
 > the user confirmed the edited text and label. One delete-for-me was confirmed
-> by the user to leave the recipient's copy intact; delete-for-everyone remains
-> unverified live;
+> by the user to leave the recipient's copy intact. One delete-for-everyone was
+> submitted and the user confirmed deletion in the recipient's chat;
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).

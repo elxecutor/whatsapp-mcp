@@ -307,10 +307,12 @@ arrived with a forwarded label. A separately approved edit was submitted once;
 the user confirmed the replacement text and edited label appeared. No protocol
 delivery receipt was verified. A separately approved delete-for-me patch was
 accepted; the user confirmed the message disappeared from the linked account
-and remained in the recipient's chat.
-No recipient, message content, or message ID is recorded in this ledger. Live
-delete-for-everyone remains untested.
-This milestone is not verified.
+and remained in the recipient's chat. A separately approved delete-for-everyone
+was submitted once; the user confirmed it appeared deleted in the recipient's
+chat. No protocol delivery receipt was independently verified.
+No recipient, message content, or message ID is recorded in this ledger.
+This milestone remains in progress: reaction removal and other supported variants
+have not been separately validated live, and the documented restrictions remain.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored
