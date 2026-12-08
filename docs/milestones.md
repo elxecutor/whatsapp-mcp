@@ -254,8 +254,7 @@ untrusted. `prepare_forward` binds a separate destination, a hash of the exact
 source snapshot, and a plain-text preview. It only supports plain text without
 extra content metadata;
 view-once, disappearing, media and wrapped messages are explicitly unsupported.
-Delete currently rejects sources containing known private
-protocol fields or binary values, pending a similar hash-based migration.
+Deletion is restricted to plain text without additional content metadata.
 `prepare_reaction` binds the observed message key and one emoji, or an explicit
 empty string for removal. Incoming group reactions require an observed participant;
 no identity mapping is guessed. `prepare_edit` binds the original message snapshot
@@ -265,7 +264,7 @@ not be missing, in the future, or at least 15 minutes old, both at preparation
 and immediately before dispatch. This conservative local check follows
 [Meta's 2023 announcement](https://about.fb.com/news/2023/05/edit-whatsapp-messages/);
 the server remains authoritative and system clock skew can cause rejection.
-`prepare_delete` binds the exact source and an explicit `local` or `everyone`
+`prepare_delete` binds a hash of the exact source, a plain-text preview, and an explicit `local` or `everyone`
 scope. Local uses Baileys `chatModify({ deleteForMe })`, does not request media
 deletion, and is limited to one-to-one chats because the upstream patch index
 does not encode the group participant. A successful local patch results in a
@@ -282,7 +281,7 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (103 passed, 522 assertions), and
+`bun install --frozen-lockfile`, `bun test` (104 passed, 528 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
@@ -324,8 +323,7 @@ cryptographic field. That request was not sent. The resulting transcript cannot 
 withdrawn by this agent and should not be shared. Reply preparation now returns
 only a snapshot hash and restricted text preview, message reads redact known
 private fields and binary data, legacy raw approvals are guarded, forwarding
-and editing also use a hash and text preview, and delete fails closed on known
-private fields. The original
+editing, and deletion also use a hash and text preview. The original
 reply request expired and must not be used.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/

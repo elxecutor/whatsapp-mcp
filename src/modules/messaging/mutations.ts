@@ -3,7 +3,6 @@ import { BufferJSON, type WAMessage, type WAMessageKey } from "@whiskeysockets/b
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
-import { containsSensitiveMessageFields } from "../../core/sensitive-message";
 import type { WhatsAppRepository } from "../../storage/repository";
 
 const recipientSchema = z
@@ -22,10 +21,6 @@ export const sendActionSchema = z.strictObject({
 });
 export type SendAction = z.infer<typeof sendActionSchema>;
 const messageIdSchema = z.string().min(1).max(255);
-const messageSnapshot = z
-  .string()
-  .min(2)
-  .refine((v) => Buffer.byteLength(v, "utf8") <= 24_000);
 export const replyActionSchema = z.strictObject({
   action: z.literal("reply"),
   recipient: recipientSchema,
@@ -87,7 +82,9 @@ export const editActionSchema = z.strictObject({
 const deleteBase = {
   messageId: messageIdSchema,
   participant: z.string().max(255),
-  originalJson: messageSnapshot,
+  originalHash: z.string().regex(/^[0-9a-f]{64}$/),
+  originalText: z.string().refine((v) => Buffer.byteLength(v, "utf8") <= 4096),
+  originalType: z.enum(["conversation", "extendedTextMessage"]),
   originalTimestampMs: z.number().int().positive().safe(),
 };
 export const deleteActionSchema = z.strictObject({
@@ -511,12 +508,7 @@ export class MessagingMutations {
       throw new AppError(ERROR_CODES.UNSUPPORTED, "Local group message deletion is not verified");
     }
     const source = this.sourceMessage(recipient, messageId, participant);
-    if (containsSensitiveMessageFields(source.message)) {
-      throw new AppError(
-        ERROR_CODES.UNSUPPORTED,
-        "Source contains private protocol fields; deletion is temporarily unavailable",
-      );
-    }
+    const preview = this.replyPreview(source.message);
     if (scope === "everyone" && source.message.key.fromMe !== true) {
       throw new AppError(
         ERROR_CODES.PERMISSION_DENIED,
@@ -538,7 +530,12 @@ export class MessagingMutations {
         "The local one-hour revoke cutoff has expired",
       );
     }
-    return { ...source, timestampMs };
+    return {
+      ...source,
+      timestampMs,
+      originalText: preview.quotedText,
+      originalType: preview.quotedType,
+    };
   }
 
   prepareDelete(
@@ -561,7 +558,9 @@ export class MessagingMutations {
     const base = {
       messageId,
       participant,
-      originalJson: source.json,
+      originalHash: this.snapshotHash(source.json),
+      originalText: source.originalText,
+      originalType: source.originalType,
       originalTimestampMs: source.timestampMs,
     };
     const payload =
@@ -701,7 +700,9 @@ export class MessagingMutations {
         payload.scope,
       );
       if (
-        snapshot.json !== payload.originalJson ||
+        this.snapshotHash(snapshot.json) !== payload.originalHash ||
+        snapshot.originalText !== payload.originalText ||
+        snapshot.originalType !== payload.originalType ||
         snapshot.timestampMs !== payload.originalTimestampMs
       ) {
         throw new AppError(

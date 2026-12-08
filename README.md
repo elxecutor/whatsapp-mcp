@@ -102,8 +102,8 @@ locally synced snapshot and show the plain-text quote for local review instead
 of returning raw protocol fields. Replies currently support plain text without
 extra quote metadata. Forwarding similarly binds a snapshot hash and plain-text
 preview without exposing raw protocol fields. Edits bind the original text and
-snapshot hash in the same way. Delete rejects snapshots containing
-known private protocol fields or binary values. Edited, deleted, unavailable,
+snapshot hash in the same way. Deletion also binds a snapshot hash and text
+preview, and currently supports only plain text without extra metadata. Edited, deleted, unavailable,
 or oversized sources are rejected. Forwarding is currently restricted to ordinary text: media,
 view-once, disappearing and wrapped messages are unsupported.
 For reactions, an empty `text` explicitly removes a reaction; incoming group

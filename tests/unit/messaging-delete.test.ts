@@ -58,7 +58,8 @@ describe("approved deletions", () => {
         deleteMedia: false,
         originalTimestampMs: NOW - 60_000,
       });
-      expect(JSON.parse(p.action.payload.originalJson)).toEqual(original);
+      expect(p.action.payload.originalText).toBe(original.message.conversation);
+      expect(p.action.payload.originalType).toBe("conversation");
       await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
         code: "APPROVAL_REQUIRED",
       });
@@ -212,6 +213,40 @@ describe("approved deletions", () => {
       expect(() => f.service.prepareDelete(chat, "no-time", "", "local")).toThrow(
         expect.objectContaining({ code: "UNAVAILABLE" }),
       );
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test("binds hidden protocol metadata without exposing it", async () => {
+    const f = setup({
+      canSend: () => true,
+      sendText: async () => undefined,
+      deleteForEveryone: async () => "id",
+    });
+    try {
+      const secret = Buffer.from("private-delete-secret");
+      f.repo.saveMessage(
+        {
+          ...original,
+          message: { conversation: "visible", messageContextInfo: { messageSecret: secret } },
+        },
+        "event",
+      );
+      const p = f.service.prepareDelete(chat, "original", "", "everyone");
+      expect(JSON.stringify(p)).not.toContain(secret.toString("base64"));
+      expect(JSON.stringify(f.gate.review(p.approval.id))).not.toContain(secret.toString("base64"));
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      f.repo.updateMessage(original.key, {
+        message: {
+          conversation: "visible",
+          messageContextInfo: { messageSecret: Buffer.from("changed") },
+        },
+      });
+      await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_MISMATCH",
+      });
+      expect(f.gate.review(p.approval.id).state).toBe("approved");
     } finally {
       f.db.close();
     }
