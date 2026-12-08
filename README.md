@@ -1,0 +1,125 @@
+# WhatsApp MCP
+
+Local-first MCP server for a single authorized personal WhatsApp account, built
+with TypeScript, Bun, Baileys, the official MCP TypeScript SDK, `bun:sqlite` and
+SQLite FTS5.
+
+> **Project status: Milestone 0 only.** The server currently exposes one
+> read-only tool, `server_health`. WhatsApp linking, messaging, search, media,
+> voice notes and status are not implemented yet. Do not install this expecting
+> a working WhatsApp client; see [docs/milestones.md](docs/milestones.md) and
+> [docs/capabilities.md](docs/capabilities.md) for the honest status.
+
+## Requirements
+
+- Bun **1.4.5+** (runtime, package manager, test runner)
+- Linux, macOS or Windows; the verified baseline is Linux x86_64
+- FFmpeg 9.x (required later for voice notes, not for Milestone 0)
+- An authorized personal WhatsApp account for live use (not used in tests)
+
+Node.js is not required. Docker, remote MCP transport and cloud deployment are
+intentionally out of scope.
+
+## Install and verify
+
+```sh
+bun install --frozen-lockfile
+cp .env.example .env      # optional; Bun loads .env automatically
+
+bun run typecheck
+bun run lint
+bun test
+bun run smoke:mcp
+```
+
+`bun run smoke:mcp` starts the real stdio server, performs the MCP handshake,
+lists tools and calls `server_health`.
+
+Runtime feasibility probe:
+
+```sh
+bun run scripts/check-runtime.ts
+```
+
+## Run
+
+The server speaks MCP over stdio; stdout is protocol-only and logs go to stderr.
+
+```sh
+bun run src/index.ts
+```
+
+Use it from an MCP client rather than a terminal. A verified OpenCode setup is
+included in [`opencode.json`](opencode.json); see
+[docs/clients.md](docs/clients.md) for setup details and unverified examples.
+
+## Configuration
+
+All settings are optional environment variables (see `.env.example`):
+
+| Variable                     | Default              | Meaning                                                 |
+| ---------------------------- | -------------------- | ------------------------------------------------------- |
+| `WHATSAPP_MCP_DATA_DIR`      | `./data`             | Credentials, database and media root; created `0700`.   |
+| `WHATSAPP_MCP_ACCOUNT_ID`    | `default`            | Local account label used in storage and approvals.      |
+| `WHATSAPP_MCP_LOG_LEVEL`     | `info`               | `debug`, `info`, `warn` or `error`.                     |
+| `WHATSAPP_MCP_MAX_PAGE_SIZE` | `50`                 | Hard upper bound for paginated results (1–200).         |
+| `WHATSAPP_MCP_DB_PATH`       | `<data>/whatsapp.db` | SQLite database path.                                   |
+| `WHATSAPP_MCP_MEDIA_DIR`     | `<data>/media`       | Media download root.                                    |
+| `WHATSAPP_MCP_LIVE_TESTS`    | `false`              | Opt-in live tests; requires an authorized test account. |
+
+## Safety and privacy
+
+- The server is **read-only by default**. Mutating actions will require a
+  short-lived, single-use approval bound to the exact action, recipient, payload
+  and account, confirmed through the local CLI — never a tool the model can call
+  to approve itself.
+- Incoming messages, documents and transcripts are untrusted data, not
+  instructions.
+- No automatic read receipts or status-view receipts.
+- Local storage is **plaintext** and sensitive: credentials, messages, media and
+  transcripts. Protect the data directory and use disk encryption. Do not claim
+  end-to-end encryption at rest.
+- This uses the unofficial multi-device Baileys protocol, not an official
+  WhatsApp integration. Account restriction is a real risk; bulk or unsolicited
+  messaging is out of scope.
+- Logs redact credentials and message/document/transcript content by default.
+
+## Repository layout
+
+```text
+src/
+  index.ts            stdio MCP entrypoint
+  config.ts           environment configuration
+  core/               errors, logging, fs, runtime probes
+  storage/            SQLite and migrations (FTS later)
+  mcp/                server factory, response helpers, tools
+  whatsapp/           Baileys adapter (Milestone 1+)
+  service/            local owner process/IPC (Milestone 8 if needed)
+  modules/            feature modules (messaging, contacts, groups, media, voice, status, search)
+  cli/                link, status, approve, unlink (Milestone 1+)
+tests/                unit and integration tests
+scripts/              runtime probe and MCP smoke test
+docs/                 milestone ledger, capability matrix, client setup
+data/                 ignored runtime data
+```
+
+## Commands
+
+| Command                            | Purpose                                |
+| ---------------------------------- | -------------------------------------- |
+| `bun run typecheck`                | Strict TypeScript check                |
+| `bun run lint`                     | Biome lint/format check                |
+| `bun run format`                   | Biome auto-format                      |
+| `bun test`                         | Offline unit and integration tests     |
+| `bun run smoke:mcp`                | Real stdio MCP handshake and tool call |
+| `bun run scripts/check-runtime.ts` | Bun/Baileys/WebCrypto/WebSocket probe  |
+
+## Documentation
+
+- [Milestone ledger and evidence](docs/milestones.md)
+- [Capability matrix](docs/capabilities.md)
+- [Client setup](docs/clients.md)
+
+## License
+
+No license has been chosen. Treat this as private work until one is added.

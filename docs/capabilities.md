@@ -1,0 +1,109 @@
+# Capability matrix
+
+Researched against the pinned upstream packages at Milestone 0:
+
+- `@whiskeysockets/baileys@7.1.1` (`lib/Socket/index.d.ts`,
+  `lib/Types/Message.d.ts`, `lib/Types/Events.d.ts`,
+  `lib/Types/GroupMetadata.d.ts`, `lib/Types/Chat.d.ts`)
+- `@modelcontextprotocol/sdk@1.32.2`
+- `bun:sqlite` on Bun 1.4.5 (SQLite 3.54.1, FTS5 enabled)
+
+Status legend for **Upstream**:
+
+- **Supported** — a documented public method/type covers the operation.
+- **Partial** — possible, but data is event/history-dependent or has server-side
+  limits outside Baileys' control.
+- **Unknown** — no documented path found; requires live verification before use.
+- **Unsupported** — no upstream capability identified; must return a structured
+  `UNSUPPORTED` error rather than simulate it.
+
+**Implementation** is the project status (`not started (Mx)` until that milestone).
+**Live verification** is separate: no live WhatsApp account was used in Milestone
+0, so every WhatsApp operation below is unverified against the live service.
+
+## Foundation
+
+| Operation       | Upstream mechanism | Upstream | Implementation  | Live verification                | Notes                                       |
+| --------------- | ------------------ | -------- | --------------- | -------------------------------- | ------------------------------------------- |
+| `server_health` | Local MCP tool     | n/a      | **Implemented** | MCP SDK + OpenCode call verified | Reports runtime probes; no WhatsApp access. |
+
+## Messaging (Milestone 2)
+
+| Operation                 | Upstream mechanism (Baileys 7.1.1)                                                                  | Upstream  | Implementation   | Live verification | Notes                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | --------- | ---------------- | ----------------- | --------------------------------------------------------------------------------- |
+| `list_chats`              | `chats.upsert` / `chats.update`, `messaging-history.set` events; local persistence                  | Partial   | not started (M2) | None              | No "fetch every chat" RPC; coverage depends on sync.                              |
+| `get_chat`                | Same local chat records                                                                             | Partial   | not started (M2) | None              | Unread state and metadata may lag app-state sync.                                 |
+| `list_messages`           | `messages.upsert`, `messaging-history.set`, `fetchMessageHistory(count, oldestKey, ts)`             | Partial   | not started (M2) | None              | History is not guaranteed complete; expose coverage/gaps.                         |
+| `get_message`             | Local message store keyed by account/chat/message ID                                                | Partial   | not started (M2) | None              | Stable dedup key required.                                                        |
+| `list_unread`             | `Chat.unreadCount` from app-state sync                                                              | Partial   | not started (M2) | None              | May not match the phone exactly.                                                  |
+| `prepare_send_message`    | `sendMessage(jid, { text })`                                                                        | Supported | not started (M2) | None              | Approval is local, not an MCP self-approval.                                      |
+| `prepare_reply`           | `sendMessage(..., { quoted })` (`MiscMessageGenerationOptions.quoted`)                              | Supported | not started (M2) | None              | Quote must be bound into approval hash.                                           |
+| `prepare_forward`         | `sendMessage(..., { forward })`                                                                     | Supported | not started (M2) | None              | Preserve provenance; no silent rewrite.                                           |
+| `prepare_edit`            | `sendMessage(..., { text, edit: WAMessageKey })`                                                    | Partial   | not started (M2) | None              | WhatsApp enforces an edit window server-side; Baileys does not pre-check it.      |
+| `prepare_delete`          | `sendMessage(..., { delete: WAMessageKey })`; local delete-for-me via `chatModify({ deleteForMe })` | Partial   | not started (M2) | None              | Revoke-for-everyone has server time/admin limits; local delete is separate scope. |
+| `prepare_reaction`        | `sendMessage(..., { react: { text, key } })`                                                        | Supported | not started (M2) | None              | Empty text removes a reaction.                                                    |
+| `execute_approved_action` | Local approval store plus typed adapter call                                                        | n/a       | not started (M2) | None              | Single-use, exact-bound, short-lived; ambiguous sends never auto-retried.         |
+
+## Contacts and groups (Milestone 3)
+
+| Operation                | Upstream mechanism                                                  | Upstream      | Implementation   | Live verification | Notes                                                     |
+| ------------------------ | ------------------------------------------------------------------- | ------------- | ---------------- | ----------------- | --------------------------------------------------------- |
+| `list_contacts`          | `contacts.upsert` / `contacts.update` events; local store           | Partial       | not started (M3) | None              | No fetch-all address book API; coverage depends on sync.  |
+| `search_contacts`        | Local index over synced contacts                                    | Partial       | not started (M3) | None              | Must not scrape unrelated users.                          |
+| `get_contact`            | Local contact record; `onWhatsApp(...phones)` for number resolution | Partial       | not started (M3) | None              | Do not guess LID↔PN mappings; use reported mappings only. |
+| `list_groups`            | `groupFetchAllParticipating()`                                      | Supported     | not started (M3) | None              | Returns participating groups only.                        |
+| `get_group`              | `groupMetadata(jid)`                                                | Supported     | not started (M3) | None              | Fresh fetch can fail on permissions/network.              |
+| `list_group_members`     | `GroupMetadata.participants` with admin roles                       | Supported     | not started (M3) | None              | Roles: `admin`, `superadmin`, flags.                      |
+| `prepare_create_group`   | `groupCreate(subject, participants)`                                | Supported     | not started (M3) | None              | Requires approval; server may reject.                     |
+| `prepare_add_members`    | `groupParticipantsUpdate(jid, participants, 'add')`                 | Supported     | not started (M3) | None              | Per-participant status codes must be surfaced.            |
+| `prepare_remove_members` | `groupParticipantsUpdate(jid, participants, 'remove')`              | Supported     | not started (M3) | None              | Admin rules enforced server-side.                         |
+| `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`                  | Supported     | not started (M3) | None              | Requires last-message list.                               |
+| `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                               | Supported     | not started (M3) | None              | Same.                                                     |
+| `prepare_mute_chat`      | `chatModify({ mute: timestamp                                       | null }, jid)` | Supported        | not started (M3)  | None                                                      | `null` unmutes; duration is caller-supplied. |
+
+## Lexical search (Milestone 4)
+
+| Operation              | Upstream mechanism                            | Upstream          | Implementation   | Live verification           | Notes                                                          |
+| ---------------------- | --------------------------------------------- | ----------------- | ---------------- | --------------------------- | -------------------------------------------------------------- |
+| `search_messages`      | Local SQLite FTS5 (`bun:sqlite`)              | Supported locally | not started (M4) | FTS5 probe verified offline | Parameterized queries; Unicode61; synchronized on edit/delete. |
+| `search_attachments`   | Local FTS5 over media metadata/extracted text | Supported locally | not started (M4) | None                        | Coverage limited to downloaded/extracted items.                |
+| `search_conversations` | Local FTS5 over chat/contact metadata         | Supported locally | not started (M4) | None                        | Lexical only until Milestone 8.                                |
+
+## Media and documents (Milestone 5)
+
+| Operation               | Upstream mechanism                                                              | Upstream             | Implementation   | Live verification | Notes                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------- | -------------------- | ---------------- | ----------------- | ------------------------------------------------------------------------------- |
+| `list_media`            | Local message metadata (`imageMessage`, `videoMessage`, `documentMessage`, ...) | Partial              | not started (M5) | None              | Only synced/cached messages.                                                    |
+| `get_media_metadata`    | Message content fields plus `refreshMediaConn`/`getMediaUrl`                    | Supported            | not started (M5) | None              | Distinguish original vs thumbnail.                                              |
+| `download_media`        | `downloadMediaMessage(...)`, `downloadContentFromMessage(...)`                  | Partial              | not started (M5) | None              | Expired/unavailable media must return a structured error; bounded size/timeout. |
+| `prepare_send_media`    | `sendMessage` with `image`/`video`/`document`/`sticker` content                 | Supported            | not started (M5) | None              | MIME validation, path confinement, size caps before upload.                     |
+| `extract_document_text` | Local extraction (no Baileys capability)                                        | Unsupported upstream | not started (M5) | None              | PDF/common documents; extractor choice pending.                                 |
+| `analyze_media`         | No Baileys analysis; optional configured local backend or MCP client            | Unsupported upstream | not started (M5) | None              | Never present binary retrieval as AI analysis.                                  |
+
+## Voice notes (Milestone 6)
+
+| Operation               | Upstream mechanism                              | Upstream             | Implementation   | Live verification | Notes                                                             |
+| ----------------------- | ----------------------------------------------- | -------------------- | ---------------- | ----------------- | ----------------------------------------------------------------- |
+| `list_voice_notes`      | Local messages with `audioMessage.ptt === true` | Partial              | not started (M6) | None              | Synced/cached coverage only.                                      |
+| `download_voice_note`   | `downloadMediaMessage(...)` for audio           | Partial              | not started (M6) | None              | Same expiry/size limits as media.                                 |
+| `transcribe_voice_note` | Local Whisper-compatible backend via FFmpeg     | Unsupported upstream | not started (M6) | None              | Store language, model/version, message ID; no silent cloud calls. |
+| `summarize_voice_note`  | MCP client or explicitly configured local model | Unsupported upstream | not started (M6) | None              | Distinguish client-side vs local-model path.                      |
+| `translate_voice_note`  | MCP client or explicitly configured local model | Unsupported upstream | not started (M6) | None              | Same disclosure requirement.                                      |
+| `prepare_send_audio`    | `sendMessage` with `audio` and `ptt: true`      | Supported            | not started (M6) | None              | FFmpeg conversion required; approval bound to file hash.          |
+
+## Status (Milestone 7)
+
+| Operation                 | Upstream mechanism                                                                      | Upstream    | Implementation   | Live verification | Notes                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------- | ----------- | ---------------- | ----------------- | ---------------------------------------------------------------------------------------------- |
+| `list_statuses`           | Incoming `status@broadcast` messages via `messages.upsert`; history sync                | Partial     | not started (M7) | None              | No full status-feed fetch API; cached incoming status only.                                    |
+| `get_status`              | Local cached status message                                                             | Partial     | not started (M7) | None              | Respect expiry and audience metadata where available.                                          |
+| `prepare_publish_status`  | `sendMessage('status@broadcast', content, { statusJidList })`; text/image/video content | Partial     | not started (M7) | None              | Caller must supply audience JIDs; no audience-resolution helper found. Never broaden silently. |
+| `prepare_reply_to_status` | No dedicated API; send a quoted direct message to the status author                     | Partial     | not started (M7) | None              | Requires live verification; no automatic read receipt.                                         |
+| `prepare_delete_status`   | Generic revoke (`{ delete: key }`) may apply to `status@broadcast`                      | Unknown     | not started (M7) | None              | Not documented for status; verify live or return `UNSUPPORTED`.                                |
+| `list_status_viewers`     | No viewer API found in Baileys 7.1.1                                                    | Unsupported | not started (M7) | None              | Must return `UNSUPPORTED`; do not fabricate viewers.                                           |
+
+## Semantic search (Milestone 8)
+
+| Operation         | Upstream mechanism                                                                | Upstream             | Implementation   | Live verification | Notes                                                                |
+| ----------------- | --------------------------------------------------------------------------------- | -------------------- | ---------------- | ----------------- | -------------------------------------------------------------------- |
+| `semantic_search` | Optional local embedding model + replaceable vector index; lexical search remains | Unsupported upstream | not started (M8) | None              | Must report model/version and coverage; works with backend disabled. |

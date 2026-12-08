@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+import { loadConfig } from "../../src/config";
+import { AppError } from "../../src/core/errors";
+
+describe("loadConfig", () => {
+  test("applies documented defaults relative to cwd", () => {
+    const config = loadConfig({ env: {}, cwd: "/tmp/example-project" });
+    expect(config.dataDir).toBe("/tmp/example-project/data");
+    expect(config.dbPath).toBe("/tmp/example-project/data/whatsapp.db");
+    expect(config.mediaDir).toBe("/tmp/example-project/data/media");
+    expect(config.accountId).toBe("default");
+    expect(config.logLevel).toBe("info");
+    expect(config.maxPageSize).toBe(50);
+    expect(config.liveTests).toBe(false);
+  });
+
+  test("honours explicit paths and account settings", () => {
+    const config = loadConfig({
+      cwd: "/tmp/example-project",
+      env: {
+        WHATSAPP_MCP_DATA_DIR: "/var/lib/whatsapp-mcp",
+        WHATSAPP_MCP_ACCOUNT_ID: "personal",
+        WHATSAPP_MCP_LOG_LEVEL: "debug",
+        WHATSAPP_MCP_MAX_PAGE_SIZE: "25",
+        WHATSAPP_MCP_MEDIA_DIR: "/srv/media",
+        WHATSAPP_MCP_LIVE_TESTS: "1",
+      },
+    });
+    expect(config.dataDir).toBe("/var/lib/whatsapp-mcp");
+    expect(config.dbPath).toBe("/var/lib/whatsapp-mcp/whatsapp.db");
+    expect(config.mediaDir).toBe("/srv/media");
+    expect(config.accountId).toBe("personal");
+    expect(config.logLevel).toBe("debug");
+    expect(config.maxPageSize).toBe(25);
+    expect(config.liveTests).toBe(true);
+  });
+
+  test("treats sqlite paths as relative to the data directory", () => {
+    const config = loadConfig({
+      cwd: "/tmp/example-project",
+      env: { WHATSAPP_MCP_DATA_DIR: "private-state", WHATSAPP_MCP_DB_PATH: "db/main.db" },
+    });
+    expect(config.dataDir).toBe("/tmp/example-project/private-state");
+    expect(config.dbPath).toBe("/tmp/example-project/private-state/db/main.db");
+  });
+
+  test("rejects an out-of-range page size", () => {
+    expect(() =>
+      loadConfig({ env: { WHATSAPP_MCP_MAX_PAGE_SIZE: "500" }, cwd: "/tmp/example-project" }),
+    ).toThrow(AppError);
+    try {
+      loadConfig({ env: { WHATSAPP_MCP_MAX_PAGE_SIZE: "500" }, cwd: "/tmp/example-project" });
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError);
+      expect((error as AppError).code).toBe("CONFIG_INVALID");
+    }
+  });
+
+  test("rejects an unknown log level", () => {
+    expect(() =>
+      loadConfig({ env: { WHATSAPP_MCP_LOG_LEVEL: "trace" }, cwd: "/tmp/example-project" }),
+    ).toThrow(AppError);
+  });
+
+  test("resolves an explicit absolute database path", () => {
+    const config = loadConfig({
+      env: { WHATSAPP_MCP_DB_PATH: "/tmp/state/custom.db" },
+      cwd: "/tmp/example-project",
+    });
+    expect(config.dbPath).toBe("/tmp/state/custom.db");
+  });
+});

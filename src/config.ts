@@ -1,0 +1,80 @@
+import { resolve } from "node:path";
+import { z } from "zod";
+import { AppError, ERROR_CODES } from "./core/errors";
+
+const envSchema = z.object({
+  WHATSAPP_MCP_DATA_DIR: z.string().min(1).optional(),
+  WHATSAPP_MCP_ACCOUNT_ID: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).optional(),
+  WHATSAPP_MCP_MAX_PAGE_SIZE: z.coerce.number().int().min(1).max(200).optional(),
+  WHATSAPP_MCP_DB_PATH: z.string().min(1).optional(),
+  WHATSAPP_MCP_MEDIA_DIR: z.string().min(1).optional(),
+  WHATSAPP_MCP_LIVE_TESTS: z
+    .enum(["0", "1", "true", "false"])
+    .optional()
+    .transform((value) => value === "1" || value === "true"),
+});
+
+export interface Config {
+  readonly dataDir: string;
+  readonly accountId: string;
+  readonly logLevel: "debug" | "info" | "warn" | "error";
+  readonly maxPageSize: number;
+  readonly dbPath: string;
+  readonly mediaDir: string;
+  readonly liveTests: boolean;
+}
+
+export interface LoadConfigOptions {
+  readonly env?: Record<string, string | undefined>;
+  readonly cwd?: string;
+}
+
+function expandHome(value: string): string {
+  if (value === "~") {
+    return process.env.HOME ?? value;
+  }
+  if (value.startsWith("~/")) {
+    return `${process.env.HOME ?? "~"}${value.slice(1)}`;
+  }
+  return value;
+}
+
+function absolutePath(value: string, cwd: string): string {
+  return resolve(cwd, expandHome(value));
+}
+
+/**
+ * Parse and validate configuration. Invalid values fail fast with a stable
+ * CONFIG_INVALID error rather than falling back silently.
+ */
+export function loadConfig(options: LoadConfigOptions = {}): Config {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd ?? process.cwd();
+
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => ({
+      path: issue.path.join("."),
+      message: issue.message,
+    }));
+    throw new AppError(ERROR_CODES.CONFIG_INVALID, "Invalid environment configuration", {
+      details: { issues },
+    });
+  }
+
+  const values = parsed.data;
+  const dataDir = absolutePath(values.WHATSAPP_MCP_DATA_DIR ?? "./data", cwd);
+  const dbPath = absolutePath(values.WHATSAPP_MCP_DB_PATH ?? "whatsapp.db", dataDir);
+  const mediaDir = absolutePath(values.WHATSAPP_MCP_MEDIA_DIR ?? "media", dataDir);
+
+  return Object.freeze({
+    dataDir,
+    accountId: values.WHATSAPP_MCP_ACCOUNT_ID ?? "default",
+    logLevel: values.WHATSAPP_MCP_LOG_LEVEL ?? "info",
+    maxPageSize: values.WHATSAPP_MCP_MAX_PAGE_SIZE ?? 50,
+    dbPath,
+    mediaDir,
+    liveTests: values.WHATSAPP_MCP_LIVE_TESTS ?? false,
+  });
+}

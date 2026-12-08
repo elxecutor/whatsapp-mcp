@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const root = resolve(import.meta.dir, "../..");
+const created: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(created.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+function childEnv(dataDir: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      env[key] = value;
+    }
+  }
+  env.WHATSAPP_MCP_DATA_DIR = dataDir;
+  env.WHATSAPP_MCP_LOG_LEVEL = "error";
+  return env;
+}
+
+describe("MCP stdio handshake", () => {
+  test("initializes, lists the smoke tool and returns health", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-handshake-"));
+    created.push(dataDir);
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ["run", join(root, "src/index.ts")],
+      cwd: root,
+      env: childEnv(dataDir),
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "whatsapp-mcp-test", version: "0.1.0" });
+
+    try {
+      await client.connect(transport);
+      const listed = await client.listTools();
+      const health = listed.tools.find((tool) => tool.name === "server_health");
+      expect(health).toBeDefined();
+      expect(health?.annotations?.readOnlyHint).toBe(true);
+      expect(health?.annotations?.destructiveHint).toBe(false);
+
+      const result = await client.callTool({ name: "server_health", arguments: {} });
+      expect(result.isError).toBeFalsy();
+      const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
+      const block = content?.[0];
+      expect(block?.type).toBe("text");
+      if (block === undefined || block.type !== "text" || block.text === undefined) {
+        throw new Error("missing text content");
+      }
+      const payload = JSON.parse(block.text) as {
+        ok: boolean;
+        data: {
+          version: string;
+          transport: string;
+          runtime: { sqliteFts5: boolean; webCrypto: boolean };
+          safety: { readOnlyByDefault: boolean };
+        };
+      };
+      expect(payload.ok).toBe(true);
+      expect(payload.data.version).toBe("0.1.0");
+      expect(payload.data.transport).toBe("stdio");
+      expect(payload.data.runtime.sqliteFts5).toBe(true);
+      expect(payload.data.runtime.webCrypto).toBe(true);
+      expect(payload.data.safety.readOnlyByDefault).toBe(true);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+});
