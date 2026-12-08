@@ -305,9 +305,11 @@ unless `force` is set; this implementation does not set it. A separately approve
 forward of an incoming contact message was submitted once; the user confirmed it
 arrived with a forwarded label. A separately approved edit was submitted once;
 the user confirmed the replacement text and edited label appeared. No protocol
-delivery receipt was verified.
+delivery receipt was verified. A separately approved delete-for-me patch was
+accepted; the user confirmed the message disappeared from the linked account
+and remained in the recipient's chat.
 No recipient, message content, or message ID is recorded in this ledger. Live
-deletion in both scopes remains untested.
+delete-for-everyone remains untested.
 This milestone is not verified.
 
 Live edit preparation stopped before dispatch because the outgoing test message
