@@ -4,7 +4,7 @@ Local-first MCP server for a single authorized personal WhatsApp account, built
 with TypeScript, Bun, Baileys, the official MCP TypeScript SDK, `bun:sqlite` and
 SQLite FTS5.
 
-> **Project status: Milestone 2 in progress.** Local authentication persistence,
+> **Project status: Milestone 2 gate verified for the implemented scope.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
 > implemented. QR linking, restart and message receipt were exercised with an
 > authorized test account; remote unlink remains unverified.
@@ -13,8 +13,8 @@ SQLite FTS5.
 > receipt was not independently confirmed. One quoted reply was submitted live;
 > the user confirmed receipt and quote rendering. One approved reaction was
 > submitted and the user confirmed it appeared; a separately approved removal
-> was also user-confirmed. An incoming group-message reaction was separately
-> submitted and user-confirmed. One forward of an own message
+> was also user-confirmed. An incoming group-message reaction and group reply
+> were separately submitted and user-confirmed. One forward of an own message
 > arrived without a forwarded label, as the user reported; a separately approved
 > incoming-message forward arrived with the label. One edit was submitted and
 > the user confirmed the edited text and label. One delete-for-me was confirmed
@@ -125,8 +125,8 @@ conservative policy, **not** a statement of WhatsApp's current time limit.
 Submission does not prove recipients' copies were removed.
 Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
 then call `execute_approved_action` with the request ID and the exact prepared
-action. One text submission and one quoted reply have user-reported receipt;
-the user also confirmed the reply rendered as a quote. Other mutations remain
+action. Live submissions of the implemented messaging mutations have
+user-reported results; other variants and protocol delivery receipts remain
 unverified. A timeout or send error yields
 `AMBIGUOUS_SEND`: inspect WhatsApp before deciding what to do; the approval is
 spent and the server never automatically retries. Approval records contain

@@ -218,7 +218,7 @@ events observed during this run, not complete history or general reliability.
 
 ---
 
-## Milestone 2 — P0: messaging and approval system — **in progress**
+## Milestone 2 — P0: messaging and approval system — **verified**
 
 Dependencies: Milestone 1.
 
@@ -303,6 +303,8 @@ appeared on the original message. A separately approved removal was submitted
 once, and the user confirmed it disappeared; a protocol delivery receipt was
 not observed. In a separate authorized group test, a reaction to an incoming
 message with an observed participant ID was submitted once and user-confirmed.
+A separately approved group reply to an incoming message was submitted once;
+the user confirmed that it appeared as a reply to the intended message.
 A separately approved forward of an own message was submitted once; the user
 reported it arrived without a forwarded label. The pinned Baileys
 `generateForwardMessageContent` intentionally omits that label for own messages
@@ -316,15 +318,16 @@ and remained in the recipient's chat. A separately approved delete-for-everyone
 was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
-This milestone remains in progress: other supported group-message variants have
-not been separately validated live. Milestone 1 also remains in progress; remote unlink is unverified. The documented
-restrictions remain.
+The stated Milestone 2 gate is met for the implemented scope. Other group-message
+variants have not all been separately validated live. Milestone 1 remains in
+progress because remote unlink is unverified. The documented restrictions remain.
 
 Group-reply preparation initially rejected an incoming text with accompanying
 sender-key distribution metadata. It now permits that metadata only for group
 replies, requires a consistent observed participant, and binds the full source
 hash. A pinned-Baileys offline test confirms the generated quote contains the
-text and participant but not sender-key metadata. Live group reply remains pending.
+text and participant but not sender-key metadata. The group reply was subsequently
+submitted once and confirmed by the user to render as a reply to the target.
 
 Live edit preparation stopped before dispatch because the outgoing test message
 had a missing indexed timestamp despite a decimal-string timestamp in its stored
