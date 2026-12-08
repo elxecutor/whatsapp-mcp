@@ -296,8 +296,10 @@ delivery or read receipt. A separate, user-approved quoted reply was submitted
 once; `get_message` observed its outgoing record as `PENDING` (1), with private
 protocol fields redacted. The user subsequently confirmed receipt and rendering
 as a quote; protocol delivery and read receipts were not independently confirmed.
-No recipient, message content, or message ID is
-recorded in this ledger. Live forwarding, reaction, edit, and both deletion scopes remain untested.
+A separately approved reaction was submitted once, and the user confirmed it
+appeared on the original message; a protocol delivery receipt was not observed.
+No recipient, message content, or message ID is recorded in this ledger. Live
+forwarding, edit, and both deletion scopes remain untested.
 This milestone is not verified.
 
 Security finding during live reply preparation: the earlier implementation

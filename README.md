@@ -11,8 +11,9 @@ SQLite FTS5.
 > Read-only chat/message tools are available for synced data. One approved text
 > send was submitted live and the user reported receipt; a protocol delivery
 > receipt was not independently confirmed. One quoted reply was submitted live;
-> the user confirmed receipt and quote rendering. Ordinary-text forwards,
-> reactions, text edits and scoped deletions have offline
+> the user confirmed receipt and quote rendering. One approved reaction was
+> submitted and the user confirmed it appeared. Ordinary-text forwards,
+> text edits and scoped deletions have offline
 > tests but have not been verified live;
 > search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
