@@ -299,8 +299,13 @@ protocol fields redacted. The user subsequently confirmed receipt and rendering
 as a quote; protocol delivery and read receipts were not independently confirmed.
 A separately approved reaction was submitted once, and the user confirmed it
 appeared on the original message; a protocol delivery receipt was not observed.
+A separately approved forward of an own message was submitted once; the user
+reported it arrived without a forwarded label. The pinned Baileys
+`generateForwardMessageContent` intentionally omits that label for own messages
+unless `force` is set; this implementation does not set it. No other forward
+scenario or protocol delivery receipt was verified.
 No recipient, message content, or message ID is recorded in this ledger. Live
-forwarding, edit, and both deletion scopes remain untested.
+edit and both deletion scopes remain untested.
 This milestone is not verified.
 
 Security finding during live reply preparation: the earlier implementation
