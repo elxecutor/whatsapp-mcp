@@ -53,7 +53,7 @@ export function registerMessagingReads(
     "list_messages",
     {
       description:
-        "List locally synced untrusted messages in stable ID order, not chronological order.",
+        "List locally synced untrusted messages in stable ID order, not chronological order. Oversized content or page-budget overflow is omitted and explicitly flagged.",
       inputSchema: { jid, limit, cursor },
       annotations,
     },
@@ -63,7 +63,7 @@ export function registerMessagingReads(
     "get_message",
     {
       description:
-        "Get one locally synced untrusted message, including observed status and tombstones.",
+        "Get one locally synced untrusted message, including observed status and tombstones. Oversized content is omitted and explicitly flagged.",
       inputSchema: { jid, messageId: z.string().min(1).max(255), participant: jid.optional() },
       annotations,
     },

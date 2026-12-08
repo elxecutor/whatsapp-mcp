@@ -230,7 +230,13 @@ transactional exact-bound, single-use approvals confirmed only by a local user;
 Read-only implementation: `list_chats`, `get_chat`, `list_messages`,
 `get_message` and `list_unread` query local SQLite only. They include partial
 coverage warnings; messages are ordered by stable ID, not chronology. Message
-objects are untrusted. Tests use fixtures, not the user's database.
+objects are untrusted. Individual message JSON is limited to 8 KiB and each
+list page to 64 KiB of serialized message JSON; excess content is omitted with
+per-item and page warnings, without dropping IDs or altering cursor progression.
+Oversized single messages cannot yet be retrieved in full. SQLite projects out
+oversized content before loading it into the application. Chat names and sync
+coverage metadata are bounded and omissions are flagged. Tests use fixtures,
+not the user's database.
 
 The approval gate now has a SQLite migration, account-identity/action/recipient/
 payload/request/expiry binding, pending/approved/rejected/consumed states, and
@@ -269,13 +275,12 @@ call means submitted, not delivered. Link previews are disabled.
 Offline tests cover refusal without approval, expiry, rejection, payload and
 recipient changes, linked-account changes, tampering, replay, and concurrent
 consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
-`bun install --frozen-lockfile`, `bun test` (92 passed, 429 assertions), and
+`bun install --frozen-lockfile`, `bun test` (97 passed, 479 assertions), and
 `bun run smoke:mcp` all passed. Offline tests cover the text dispatch path and
 ambiguous errors/timeouts, including quoted replies, forwards, reactions,
 edits and both deletion scopes. The offline tests verify the pinned Baileys
 patch and revoke shapes but not live server behavior or local timestamp units.
-Bounded message content and all live mutation tests remain outstanding.
-This milestone is not verified.
+All live mutation tests remain outstanding. This milestone is not verified.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized

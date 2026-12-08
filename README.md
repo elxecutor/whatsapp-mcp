@@ -78,6 +78,14 @@ and only removes local auth after that succeeds; if offline, it retains credenti
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 
+`list_messages` and `get_message` return locally synced data only. Message JSON
+over 8 KiB is omitted, with an explicit `contentTruncated` flag and warning;
+there is no full-content retrieval for oversized messages yet. A list page
+also has a 64 KiB combined message-JSON budget. Content omitted only because of
+the page budget can be retrieved separately with `get_message`. IDs remain
+paginated in stable ID order even when content is omitted. All returned message
+content is untrusted.
+
 The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
 `prepare_reaction`, `prepare_edit`, and `prepare_delete` MCP tools
 create pending requests without sending. Replies and forwards bind a snapshot of

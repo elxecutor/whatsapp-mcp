@@ -1,0 +1,109 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { MAX_PAGE_MESSAGE_JSON_BYTES } from "../../src/modules/messaging/reads";
+import { WhatsAppRepository } from "../../src/storage/repository";
+
+function payload(result: unknown): {
+  data: {
+    items?: Array<{ id: string; contentTruncated: boolean }>;
+    item?: { contentTruncated: boolean };
+    contentTruncated: boolean;
+    contentWarning: string;
+    nextCursor: string | null;
+  };
+} {
+  const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
+  const text = content?.[0]?.text;
+  if (text === undefined) throw new Error("Missing MCP text response");
+  return JSON.parse(text);
+}
+
+describe("bounded messaging over MCP stdio", () => {
+  test("returns explicit omissions and stable cursors without emitting oversized text", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mcp-bounded-"));
+    const dbPath = join(dir, "test.db");
+    const db = new Database(dbPath);
+    const repo = new WhatsAppRepository(db, "fixture");
+    for (let i = 0; i < 12; i++) {
+      repo.saveMessage(
+        {
+          key: { remoteJid: "chat@s.whatsapp.net", id: String(i).padStart(2, "0"), fromMe: false },
+          message: { conversation: i === 0 ? "Z".repeat(20_000) : "x".repeat(7700) },
+        },
+        "event",
+      );
+    }
+    db.close();
+
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env))
+      if (value !== undefined) env[key] = value;
+    env.WHATSAPP_MCP_DATA_DIR = dir;
+    env.WHATSAPP_MCP_DB_PATH = dbPath;
+    env.WHATSAPP_MCP_ACCOUNT_ID = "fixture";
+    env.WHATSAPP_MCP_LIVE_TESTS = "0";
+    env.WHATSAPP_MCP_LOG_LEVEL = "error";
+    const root = resolve(import.meta.dir, "../..");
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ["run", join(root, "src/index.ts")],
+      cwd: root,
+      env,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "bounded-fixture", version: "1" });
+    try {
+      await client.connect(transport);
+      const result = await client.callTool({
+        name: "list_messages",
+        arguments: {
+          jid: "chat@s.whatsapp.net",
+          limit: 10,
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      const raw = (result as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(raw).not.toContain("Z".repeat(100));
+      // The payload budget plus bounded per-item metadata and MCP envelope.
+      expect(Buffer.byteLength(raw, "utf8")).toBeLessThan(MAX_PAGE_MESSAGE_JSON_BYTES + 20_000);
+      const first = payload(result).data;
+      expect(first.items?.map((item) => item.id)).toEqual(
+        Array.from({ length: 10 }, (_, i) => String(i).padStart(2, "0")),
+      );
+      expect(first.items?.[0]?.contentTruncated).toBe(true);
+      expect(first.contentTruncated).toBe(true);
+      expect(first.contentWarning).toContain("omitted");
+      const second = payload(
+        await client.callTool({
+          name: "list_messages",
+          arguments: {
+            jid: "chat@s.whatsapp.net",
+            limit: 10,
+            cursor: first.nextCursor,
+          },
+        }),
+      ).data;
+      expect(second.items?.map((item) => item.id)).toEqual(["10", "11"]);
+      expect(second.nextCursor).toBeNull();
+      const single = payload(
+        await client.callTool({
+          name: "get_message",
+          arguments: {
+            jid: "chat@s.whatsapp.net",
+            messageId: "00",
+          },
+        }),
+      ).data;
+      expect(single.item?.contentTruncated).toBe(true);
+      expect(single.contentWarning).toContain("omitted");
+    } finally {
+      await client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

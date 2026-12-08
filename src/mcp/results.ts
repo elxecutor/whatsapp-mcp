@@ -7,8 +7,8 @@ export interface JsonResultOptions {
 }
 
 /**
- * Bounded JSON tool result. MCP text content is the interoperable baseline;
- * binary payloads will use resources in later milestones.
+ * JSON tool result. Callers must apply their own output bounds before calling
+ * this helper. MCP text content is the interoperable baseline.
  */
 export function jsonResult(payload: unknown, options: JsonResultOptions = {}): CallToolResult {
   const result: CallToolResult = {
