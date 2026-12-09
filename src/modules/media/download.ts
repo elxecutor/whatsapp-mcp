@@ -84,7 +84,9 @@ export class MediaDownloads {
   async download(chatId: string, messageId: string, participant = "") {
     const metadata = this.reads.get(chatId, messageId, participant).item;
     const kind = metadata.mediaType;
-    const mime = metadata.declaredMime;
+    const declaredMime = metadata.declaredMime;
+    const mime =
+      kind === "audio" && declaredMime === "audio/ogg; codecs=opus" ? "audio/ogg" : declaredMime;
     const expectedSize = metadata.declaredSizeBytes;
     if (!mime || !allowed[kind].includes(mime)) {
       throw new AppError(

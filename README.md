@@ -56,6 +56,9 @@ were each submitted one additional time. The user confirmed PNG, MP4 and PDF
 appeared, but Ogg did not. Synced records remain `PENDING`, which neither proves
 delivery nor non-delivery. Live downloads cover JPEG and PDF; no incoming PNG,
 MP4 or Ogg sample is currently indexed. JPEG sending also remains untested live.
+The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
+instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME,
+so a live check of the fix is still needed.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of

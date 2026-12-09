@@ -672,7 +672,7 @@ fixtures verify PDF/text formats, DOCX paragraphs/entities, ZIP entry and
 expansion bounds, DTD rejection, malformed archives, output bounds, path and
 permission rejection and parser timeout behavior.
 Current offline regression: `bun run typecheck`, `bun run lint`, `bun test`
-(173 passed, 1,002 assertions), `bun run smoke:mcp` and `git diff --check`
+(175 passed, 1,007 assertions), `bun run smoke:mcp` and `git diff --check`
 pass.
 
 Live media send: a synthetic 384×384 PNG was created locally with private file
@@ -725,11 +725,20 @@ digests may be canonical base64 strings, not byte arrays. The downloader now
 strictly decodes either representation and rejects invalid/noncanonical base64;
 an offline regression test covers this live representation.
 
+Ogg follow-up: both Ogg sends were submitted with bare `audio/ogg`; the user
+reported neither was visible. The pinned Baileys v7.1.1 MIME map specifies
+`audio/ogg; codecs=opus` as its canonical default, but the lifecycle adapter
+overrode that default with the bare type. The adapter now sends the canonical
+MIME, and downloads normalize that exact canonical MIME to the supported Ogg
+signature type. Offline lifecycle/download regression tests pass. This is a
+compatibility discrepancy and plausible cause, not a confirmed explanation;
+a live retest requires a fresh CLI approval.
+
 ### Milestone 5 gate assessment
 
 | Acceptance criterion                                | Evidence/status                                                                                                                                                              |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text and DOCX fixtures. Latest recorded run: 173 tests, 1,002 assertions.                                              |
+| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text, DOCX and canonical Ogg MIME fixtures. Latest run: 175 tests, 1,007 assertions.                                   |
 | Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                                          |
 | Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                                        |
 | Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                                          |
@@ -745,7 +754,7 @@ send have been verified. The implementation must
 not be described as fully live-verified. Continue only with separately
 authorized, explicitly scoped live tests; do not retry the prior ambiguous
 send. Current offline regression: `bun run typecheck`, `bun run lint`,
-`bun test` (173 passed, 1,002 assertions), `bun run smoke:mcp` and
+`bun test` (175 passed, 1,007 assertions), `bun run smoke:mcp` and
 `git diff --check` pass.
 
 ---

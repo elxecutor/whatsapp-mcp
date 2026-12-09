@@ -249,4 +249,32 @@ describe("bounded media downloads", () => {
       expect(await readFile(result.path)).toEqual(pdf);
     });
   });
+
+  test("accepts Baileys' canonical Opus MIME for Ogg audio downloads", async () => {
+    await fixture(async ({ repo, mediaDir }) => {
+      const ogg = Buffer.from("OggSfixture");
+      repo.saveMessage(
+        {
+          key,
+          message: {
+            audioMessage: {
+              mimetype: "audio/ogg; codecs=opus",
+              fileLength: ogg.length,
+              fileSha256: createHash("sha256").update(ogg).digest(),
+              mediaKey: Buffer.alloc(32, 1),
+              directPath: "/fixture",
+            },
+          },
+        },
+        "event",
+      );
+      const result = await new MediaDownloads(repo, mediaDir, fake(ogg)).download(
+        key.remoteJid,
+        key.id,
+      );
+      expect(result.mime).toBe("audio/ogg");
+      expect(result.sizeBytes).toBe(ogg.length);
+      expect(await readFile(result.path)).toEqual(ogg);
+    });
+  });
 });

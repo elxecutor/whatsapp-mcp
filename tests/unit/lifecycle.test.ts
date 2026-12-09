@@ -407,6 +407,37 @@ describe("WhatsAppLifecycle", () => {
       await lifecycle.stop();
     }
   });
+  test("uses Baileys' canonical Opus MIME when sending Ogg audio", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const audio = Buffer.from("OggSfixture");
+      expect(
+        await lifecycle.sendMedia("chat@s.whatsapp.net", {
+          mime: "audio/ogg",
+          bytes: audio,
+          fileName: "fixture.ogg",
+          caption: "fixture",
+        }),
+      ).toBe("fixture-sent");
+      expect(socket.sent[0]?.content).toEqual({
+        audio,
+        mimetype: "audio/ogg; codecs=opus",
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("initializes auth for explicit link, persists QR state and identity on open", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

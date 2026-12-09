@@ -439,7 +439,8 @@ export class WhatsAppLifecycle {
         ...(media.caption ? { caption: media.caption } : {}),
       };
     } else if (media.mime.startsWith("audio/")) {
-      content = { audio: media.bytes, mimetype: media.mime };
+      // Match Baileys' own MIME default for Opus in Ogg containers.
+      content = { audio: media.bytes, mimetype: "audio/ogg; codecs=opus" };
     } else {
       content = {
         document: media.bytes,
