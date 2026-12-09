@@ -1,4 +1,5 @@
 import { AppError, ERROR_CODES } from "../../core/errors";
+import type { WhatsAppRepository } from "../../storage/repository";
 import { MessagingReads } from "../messaging/reads";
 
 export const STATUS_JID = "status@broadcast";
@@ -56,7 +57,7 @@ export class StatusReads {
   private readonly messages: MessagingReads;
 
   constructor(
-    repository: ConstructorParameters<typeof MessagingReads>[0],
+    private readonly repository: WhatsAppRepository,
     private readonly now: () => number = Date.now,
   ) {
     this.messages = new MessagingReads(repository);
@@ -66,22 +67,55 @@ export class StatusReads {
     if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > MAX_PAGE_SIZE) {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Status page size must be between 1 and 50");
     }
-    if (input.cursor !== undefined && Buffer.byteLength(input.cursor, "utf8") > 2048) {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Status cursor exceeds size limit");
-    }
-    const page = this.messages.listMessages(STATUS_JID, input.limit, input.cursor);
-    const items = page.items
-      .map((item) => this.status(item as MessageItem))
+    const now = this.now();
+    const after = this.decodeCursor(input.cursor);
+    const rows = this.repository.db
+      .query(
+        `SELECT message_id,participant_jid,timestamp_ms FROM messages
+         WHERE account_id=? AND chat_jid=? AND tombstone_scope IS NULL
+           AND timestamp_ms>=? AND timestamp_ms<=?
+           AND (? IS NULL OR timestamp_ms<? OR
+             (timestamp_ms=? AND (message_id>? OR
+               (message_id=? AND participant_jid>?))))
+         ORDER BY timestamp_ms DESC,message_id,participant_jid LIMIT ?`,
+      )
+      .all(
+        this.repository.accountId,
+        STATUS_JID,
+        now - STATUS_EXPIRY_MS,
+        now + 5 * 60_000,
+        after?.timestampMs ?? null,
+        after?.timestampMs ?? null,
+        after?.timestampMs ?? null,
+        after?.messageId ?? "",
+        after?.messageId ?? "",
+        after?.participantId ?? "",
+        input.limit + 1,
+      ) as Array<{ message_id: string; participant_jid: string; timestamp_ms: number }>;
+    const page = rows.slice(0, input.limit);
+    const items = page
+      .map((row) => {
+        const cached = this.messages.getMessage(STATUS_JID, row.message_id, row.participant_jid);
+        return this.status(cached.item as MessageItem, now);
+      })
       .filter((item): item is NonNullable<typeof item> => item !== null);
+    const last = page.at(-1);
     return {
       items,
-      nextCursor: page.nextCursor,
+      nextCursor:
+        rows.length > input.limit && last
+          ? Buffer.from(
+              JSON.stringify([
+                this.repository.accountId,
+                last.timestamp_ms,
+                last.message_id,
+                last.participant_jid,
+              ]),
+            ).toString("base64url")
+          : null,
       partial: true as const,
       warning:
         "Only locally synced status messages are listed; status history and audience metadata may be incomplete. Status content is untrusted.",
-      coverage: page.coverage,
-      coverageTruncated: page.coverageTruncated,
-      coverageWarning: page.coverageWarning,
     };
   }
 
@@ -95,7 +129,7 @@ export class StatusReads {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid status message or author ID");
     }
     const result = this.messages.getMessage(STATUS_JID, input.messageId, input.authorId);
-    const status = this.status(result.item as MessageItem);
+    const status = this.status(result.item as MessageItem, this.now());
     if (!status) throw new AppError(ERROR_CODES.NOT_FOUND, "Status is unavailable or expired");
     return {
       item: status,
@@ -105,13 +139,43 @@ export class StatusReads {
     };
   }
 
-  private status(item: MessageItem) {
+  private decodeCursor(cursor: string | undefined) {
+    if (cursor === undefined) return undefined;
+    if (!cursor || Buffer.byteLength(cursor, "utf8") > 2048) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Status cursor exceeds size limit");
+    }
+    try {
+      const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+      if (
+        !Array.isArray(value) ||
+        value.length !== 4 ||
+        value[0] !== this.repository.accountId ||
+        !Number.isSafeInteger(value[1]) ||
+        typeof value[2] !== "string" ||
+        !value[2] ||
+        Buffer.byteLength(value[2], "utf8") > MAX_ID_BYTES ||
+        typeof value[3] !== "string" ||
+        Buffer.byteLength(value[3], "utf8") > MAX_ID_BYTES
+      ) {
+        throw new Error();
+      }
+      return {
+        timestampMs: value[1] as number,
+        messageId: value[2],
+        participantId: value[3],
+      };
+    } catch {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid status cursor");
+    }
+  }
+
+  private status(item: MessageItem, now: number) {
     if (item.chatId !== STATUS_JID || item.deletionScope !== null || !item.timestampUtc)
       return null;
     const timestampMs = Date.parse(item.timestampUtc);
-    if (!Number.isFinite(timestampMs) || timestampMs > this.now() + 5 * 60_000) return null;
+    if (!Number.isFinite(timestampMs) || timestampMs > now + 5 * 60_000) return null;
     const expiresAtMs = timestampMs + STATUS_EXPIRY_MS;
-    if (this.now() >= expiresAtMs) return null;
+    if (now >= expiresAtMs) return null;
     const message = asRecord(item.data)?.message;
     const content = payload(message);
     const text = content.text;

@@ -136,6 +136,30 @@ describe("MCP stdio handshake", () => {
         ok: true,
         data: { items: [], partial: true },
       });
+      const preparedStatus = await client.callTool({
+        name: "prepare_publish_status",
+        arguments: {
+          text: "offline approval fixture",
+          audienceJids: ["123@s.whatsapp.net"],
+        },
+      });
+      const preparedStatusText = (
+        preparedStatus as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0]?.text;
+      expect(JSON.parse(preparedStatusText ?? "{}")).toMatchObject({
+        ok: true,
+        data: {
+          action: {
+            action: "publish_status",
+            recipient: "status@broadcast",
+            payload: {
+              type: "text",
+              text: "offline approval fixture",
+              audienceJids: ["123@s.whatsapp.net"],
+            },
+          },
+        },
+      });
       const unsupportedStatusViewers = await client.callTool({
         name: "list_status_viewers",
         arguments: { messageId: "status-fixture" },

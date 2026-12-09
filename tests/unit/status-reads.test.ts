@@ -24,15 +24,25 @@ describe("cached WhatsApp status reads", () => {
           },
           "event",
         );
-      add("story-1", 30, { extendedTextMessage: { text: "untrusted status text" } });
-      add("story-2", 60, { imageMessage: { caption: "a photo" } });
-      add("story-expired", STATUS_EXPIRY_MS / 1000 + 1, { conversation: "old" });
-      add("story-video", 90, { videoMessage: {} });
+      add("z-new", 30, { extendedTextMessage: { text: "untrusted status text" } });
+      add("a-old", 60, { imageMessage: { caption: "a photo" } });
+      add("m-expired", STATUS_EXPIRY_MS / 1000 + 1, { conversation: "old" });
+      add("b-video", 90, { videoMessage: {} });
+      add("c-deleted", 15, { conversation: "removed" });
+      repository.tombstoneMessage(
+        {
+          remoteJid: STATUS_JID,
+          id: "c-deleted",
+          participant: "15550000001@s.whatsapp.net",
+          fromMe: false,
+        },
+        "everyone",
+      );
 
       const reads = new StatusReads(repository, () => now);
       const first = reads.list({ limit: 2 });
       expect(first.items).toHaveLength(2);
-      expect(first.items.map((item) => item.messageId)).toEqual(["story-1", "story-2"]);
+      expect(first.items.map((item) => item.messageId)).toEqual(["z-new", "a-old"]);
       expect(first.items[0]).toMatchObject({
         authorId: "15550000001@s.whatsapp.net",
         type: "text",
@@ -42,9 +52,16 @@ describe("cached WhatsApp status reads", () => {
       });
       expect(first.nextCursor).toBeTruthy();
       const second = reads.list({ limit: 2, cursor: first.nextCursor ?? undefined });
-      expect(second.items).toMatchObject([{ messageId: "story-video", type: "video" }]);
-      expect(second.items.some((item) => item.messageId === "story-expired")).toBe(false);
+      expect(second.items).toMatchObject([{ messageId: "b-video", type: "video" }]);
+      expect(second.items.some((item) => item.messageId === "m-expired")).toBe(false);
+      expect([...first.items, ...second.items].some((item) => item.messageId === "c-deleted")).toBe(
+        false,
+      );
       expect(first.partial).toBe(true);
+      const otherAccount = new StatusReads(new WhatsAppRepository(db, "other-account"), () => now);
+      expect(() => otherAccount.list({ limit: 1, cursor: first.nextCursor ?? undefined })).toThrow(
+        expect.objectContaining({ code: "INVALID_INPUT" }),
+      );
     } finally {
       db.close();
     }

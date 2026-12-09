@@ -10,6 +10,7 @@ const actionSchema = z.enum([
   "send_message",
   "send_media",
   "send_audio",
+  "publish_status",
   "reply",
   "forward",
   "edit",
@@ -27,7 +28,7 @@ const recipientSchema = z
   .string()
   .min(3)
   .max(255)
-  .regex(/^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/);
+  .regex(/^(?:[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)|status@broadcast)$/);
 const inputSchema = z.strictObject({
   action: actionSchema,
   recipient: recipientSchema,

@@ -470,6 +470,35 @@ describe("WhatsAppLifecycle", () => {
       await lifecycle.stop();
     }
   });
+
+  test("publishes status only to the explicitly supplied audience", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const audience = ["123@s.whatsapp.net", "456@lid"];
+      await lifecycle.publishTextStatus("explicit audience only", audience);
+      expect(socket.sent).toEqual([
+        {
+          jid: "status@broadcast",
+          content: { text: "explicit audience only" },
+          options: { statusJidList: audience },
+        },
+      ]);
+      expect(lifecycle.canPublishStatus()).toBe(true);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("initializes auth for explicit link, persists QR state and identity on open", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

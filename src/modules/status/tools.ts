@@ -3,12 +3,14 @@ import { z } from "zod";
 import { AppError, ERROR_CODES } from "../../core/errors";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
+import type { StatusMutations } from "./mutations";
 import { StatusReads } from "./reads";
 
 export function registerStatusTools(
   server: McpServer,
   repository: WhatsAppRepository,
   maxPageSize: number,
+  mutations: StatusMutations,
 ): void {
   const statuses = new StatusReads(repository);
   server.registerTool(
@@ -55,6 +57,40 @@ export function registerStatusTools(
     async (args) => {
       try {
         return okResult(statuses.get(args));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "prepare_publish_status",
+    {
+      description:
+        "Prepare a text status for one or more explicitly supplied direct JIDs. Statuses are visible externally; no default or inferred audience is used. Preparation does not publish; a short-lived trusted CLI approval is required.",
+      inputSchema: {
+        text: z.string().min(1).max(4096),
+        audienceJids: z
+          .array(
+            z
+              .string()
+              .min(3)
+              .max(255)
+              .regex(/^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|lid)$/),
+          )
+          .min(1)
+          .max(100),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(mutations.preparePublish(args.text, args.audienceJids));
       } catch (error) {
         return errorResult(error);
       }

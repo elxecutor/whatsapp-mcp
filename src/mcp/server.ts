@@ -13,6 +13,7 @@ import { registerMediaReads } from "../modules/media/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import { registerMessageSearch } from "../modules/search/tools";
+import { StatusMutations } from "../modules/status/mutations";
 import { registerStatusTools } from "../modules/status/tools";
 import { registerVoiceNoteTools } from "../modules/voice/tools";
 import type { WhatsAppRepository } from "../storage/repository";
@@ -67,6 +68,13 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.lifecycle ?? { canSend: () => false, sendMedia: async () => undefined },
       deps.config.mediaDir,
     );
+    const statusMutations = new StatusMutations(
+      deps.repository,
+      deps.lifecycle ?? {
+        canPublishStatus: () => false,
+        publishTextStatus: async () => undefined,
+      },
+    );
     registerMessagingMutations(
       server,
       deps.repository,
@@ -74,6 +82,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       groupMutations,
       chatMutations,
       mediaMutations,
+      statusMutations,
     );
     registerGroupMutations(server, groupMutations);
     registerChatMutations(server, chatMutations);
@@ -97,7 +106,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.config.whisperModel,
       deps.config.hexCliTranscribe,
     );
-    registerStatusTools(server, deps.repository, deps.config.maxPageSize);
+    registerStatusTools(server, deps.repository, deps.config.maxPageSize, statusMutations);
   }
 
   return server;

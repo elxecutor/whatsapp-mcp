@@ -457,6 +457,19 @@ export class WhatsAppLifecycle {
     return sent?.key.id ?? undefined;
   }
 
+  /** Publishes a text status to the explicitly supplied audience only. */
+  async publishTextStatus(text: string, audienceJids: string[]): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(
+      "status@broadcast",
+      { text },
+      { statusJidList: audienceJids },
+    );
+    return sent?.key.id ?? undefined;
+  }
+
   /** Quote only the approved message snapshot; never fetch a link preview. */
   async sendReply(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined> {
     if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
@@ -561,5 +574,9 @@ export class WhatsAppLifecycle {
       this.#options.repository.getConnectionState() === "open" &&
       typeof this.#socket?.sendMessage === "function"
     );
+  }
+
+  canPublishStatus(): boolean {
+    return this.canSend();
   }
 }

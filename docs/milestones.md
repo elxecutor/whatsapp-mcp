@@ -975,15 +975,30 @@ Implemented and tested the cached-only list/get operations. They read only
 24-hour expiry, omit tombstones and implausibly future-dated items, use stable
 existing message cursors, bound text previews, return only exact cached author
 IDs, and disclose unknown audience/partial coverage. Added structured
-`UNSUPPORTED` responses for reply, delete and viewer operations. No status is
-fetched, marked viewed, published or deleted by this slice.
+`UNSUPPORTED` responses for reply, delete and viewer operations. A separate
+text-only `prepare_publish_status` path now binds the literal `status@broadcast`
+target, exact text and 1–100 unique direct audience JIDs. The lifecycle adapter
+passes only that explicit list through Baileys `statusJidList`; it never uses an
+implicit/default audience. The existing one-shot CLI approval gate consumes
+and audits `publish_status`, handles ambiguous outcomes without retry, and
+returns delivery as unknown. No status is fetched or marked viewed by reads.
+Status publication remains offline-tested only and has not been live-executed.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
-pagination, author binding, expiry and text/image/video metadata. The MCP
-handshake exercises `list_statuses` and verifies `list_status_viewers` returns
-`UNSUPPORTED`. Full offline suite: 192 passed, 1 opt-in test skipped (1,090
-assertions across 43 files); typecheck, lint, MCP smoke and `git diff --check`
-passed. Live status tests have not run.
+pagination, author binding, expiry and text/image/video metadata.
+`tests/unit/status-mutations.test.ts` covers exact explicit audience binding,
+approval/audit/replay, invalid audiences and ambiguous no-retry behavior; the
+lifecycle test confirms Baileys receives `status@broadcast` and the exact
+`statusJidList`. The MCP handshake checks status tool behavior and confirms
+status-viewer access returns `UNSUPPORTED`. Full regression after this slice:
+196 passed, 1 opt-in test skipped (1,109 assertions across 44 files);
+typecheck, lint, MCP smoke and `git diff --check` pass. A live cached list
+returned ten statuses and a live exact-ID retrieval succeeded without
+downloading media or returning status text in the verification evidence. No
+status was published. The authorized live publish test is blocked on the user
+choosing the exact test audience and approving the prepared text in the trusted
+CLI; live reply/delete/viewer tests are not applicable without further upstream
+evidence.
 
 Gate: verify pinned Baileys capabilities; authorized test-account status
 publish/retrieve/delete/reply and viewer access individually where supported.
