@@ -598,9 +598,29 @@ identity mapping remain partial or unsupported as described above.
 
 ---
 
-## Milestone 5 — P1: media and documents — **not started**
+## Milestone 5 — P1: media and documents — **in progress**
 
 Dependencies: Milestones 1–2.
+
+Plan: implement bounded local metadata reads, safe bounded downloads, approved
+media sends and local document extraction; test each offline before requesting
+separate authorization for live downloads or sends.
+
+`list_media` and `get_media_metadata` expose only locally synced, safely
+indexed media references and bounded sender-declared metadata. They do not
+download content or return media keys, URLs or thumbnail bytes. The metadata
+does not establish content validity or original availability; view-once,
+disappearing, wrapped and oversized data may be excluded. Coverage is partial.
+Offline unit and MCP integration tests exercise pagination, account isolation,
+excluded messages, bounded output, secret withholding and invalid references.
+No Milestone 5 live verification has been performed.
+Regression: `bun run typecheck`, `bun run lint`, `bun test` (150 passed,
+900 assertions), `bun run smoke:mcp` and `git diff --check` passed.
+
+Remaining: implement and test bounded downloads, MIME/content validation,
+safe storage and cleanup, approval-bound sending and document extraction;
+perform separately authorized live send and download tests. Analysis requires
+an explicitly configured backend or client and is not implemented.
 
 Gate: fixture and authorized live send/download tests, file size limits,
 traversal and MIME mismatch rejection, cleanup and unavailable media handling.

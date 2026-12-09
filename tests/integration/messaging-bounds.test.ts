@@ -255,6 +255,24 @@ describe("bounded messaging over MCP stdio", () => {
         (attachmentSearch as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(attachmentRaw).toContain("integration");
       expect(attachmentRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
+      const mediaList = await client.callTool({
+        name: "list_media",
+        arguments: { chatId: "own@s.whatsapp.net", mediaType: "document" },
+      });
+      expect(mediaList.isError).toBeFalsy();
+      const mediaListRaw =
+        (mediaList as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(mediaListRaw).toContain("attachment");
+      expect(mediaListRaw).not.toContain("integration-report.pdf");
+      const mediaMetadata = await client.callTool({
+        name: "get_media_metadata",
+        arguments: { chatId: "own@s.whatsapp.net", messageId: "attachment" },
+      });
+      expect(mediaMetadata.isError).toBeFalsy();
+      const mediaRaw =
+        (mediaMetadata as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(mediaRaw).toContain("integration-report.pdf");
+      expect(mediaRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
       const conversationSearch = await client.callTool({
         name: "search_conversations",
         arguments: { query: "Group fixture", source: "chat" },

@@ -88,14 +88,14 @@ Status legend for **Upstream**:
 
 ## Media and documents (Milestone 5)
 
-| Operation               | Upstream mechanism                                                              | Upstream             | Implementation   | Live verification | Notes                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------- | -------------------- | ---------------- | ----------------- | ------------------------------------------------------------------------------- |
-| `list_media`            | Local message metadata (`imageMessage`, `videoMessage`, `documentMessage`, ...) | Partial              | not started (M5) | None              | Only synced/cached messages.                                                    |
-| `get_media_metadata`    | Message content fields plus `refreshMediaConn`/`getMediaUrl`                    | Supported            | not started (M5) | None              | Distinguish original vs thumbnail.                                              |
-| `download_media`        | `downloadMediaMessage(...)`, `downloadContentFromMessage(...)`                  | Partial              | not started (M5) | None              | Expired/unavailable media must return a structured error; bounded size/timeout. |
-| `prepare_send_media`    | `sendMessage` with `image`/`video`/`document`/`sticker` content                 | Supported            | not started (M5) | None              | MIME validation, path confinement, size caps before upload.                     |
-| `extract_document_text` | Local extraction (no Baileys capability)                                        | Unsupported upstream | not started (M5) | None              | PDF/common documents; extractor choice pending.                                 |
-| `analyze_media`         | No Baileys analysis; optional configured local backend or MCP client            | Unsupported upstream | not started (M5) | None              | Never present binary retrieval as AI analysis.                                  |
+| Operation               | Upstream mechanism                                                              | Upstream             | Implementation              | Live verification | Notes                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------- | -------------------- | --------------------------- | ----------------- | -------------------------------------------------------------------------------------- |
+| `list_media`            | Local message metadata (`imageMessage`, `videoMessage`, `documentMessage`, ...) | Partial              | implemented; offline tested | None              | Only safely indexed synced messages; no download.                                      |
+| `get_media_metadata`    | Local message content fields                                                    | Partial              | implemented; offline tested | None              | Sender-declared fields and thumbnail presence only; original availability not checked. |
+| `download_media`        | `downloadMediaMessage(...)`, `downloadContentFromMessage(...)`                  | Partial              | not started (M5)            | None              | Expired/unavailable media must return a structured error; bounded size/timeout.        |
+| `prepare_send_media`    | `sendMessage` with `image`/`video`/`document`/`sticker` content                 | Supported            | not started (M5)            | None              | MIME validation, path confinement, size caps before upload.                            |
+| `extract_document_text` | Local extraction (no Baileys capability)                                        | Unsupported upstream | not started (M5)            | None              | PDF/common documents; extractor choice pending.                                        |
+| `analyze_media`         | No Baileys analysis; optional configured local backend or MCP client            | Unsupported upstream | not started (M5)            | None              | Never present binary retrieval as AI analysis.                                         |
 
 ## Voice notes (Milestone 6)
 

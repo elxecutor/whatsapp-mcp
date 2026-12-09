@@ -100,7 +100,12 @@ describe("MCP stdio handshake", () => {
       expect(
         listed.tools.find((tool) => tool.name === "search_messages")?.annotations?.readOnlyHint,
       ).toBe(true);
-      for (const name of ["search_attachments", "search_conversations"]) {
+      for (const name of [
+        "search_attachments",
+        "search_conversations",
+        "list_media",
+        "get_media_metadata",
+      ]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,
         );

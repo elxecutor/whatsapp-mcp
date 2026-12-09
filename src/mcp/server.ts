@@ -8,6 +8,7 @@ import { registerContactReads } from "../modules/contacts/tools";
 import { registerGroupMutations } from "../modules/groups/mutation-tools";
 import { GroupMutations } from "../modules/groups/mutations";
 import { registerGroupReads } from "../modules/groups/tools";
+import { registerMediaReads } from "../modules/media/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import { registerMessageSearch } from "../modules/search/tools";
@@ -70,6 +71,7 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
     registerMessageSearch(server, deps.repository, deps.config.maxPageSize);
+    registerMediaReads(server, deps.repository, deps.config.maxPageSize);
   }
 
   return server;

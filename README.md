@@ -26,6 +26,12 @@ SQLite FTS5.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
+Milestone 5 is in progress. `list_media` and `get_media_metadata` read
+bounded metadata from locally synced, safely indexed messages; metadata is
+sender-declared and may be incomplete. They do not download media or expose
+media keys or URLs. Downloads, media sending and document extraction are not
+yet implemented or live-verified.
+
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
 do not infer phone-number/LID mappings. Results can be incomplete and contact
