@@ -4,12 +4,14 @@ import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import { MediaDownloads } from "./download";
 import { MediaReads } from "./reads";
+import type { MediaMutations } from "./send";
 
 export function registerMediaReads(
   server: McpServer,
   repository: WhatsAppRepository,
   maxPageSize: number,
   mediaDir: string,
+  mutations: MediaMutations,
 ) {
   const reads = new MediaReads(repository);
   const downloads = new MediaDownloads(repository, mediaDir);
@@ -79,6 +81,31 @@ export function registerMediaReads(
     async (args) => {
       try {
         return okResult(await downloads.download(args.chatId, args.messageId, args.participant));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_send_media",
+    {
+      description:
+        "Prepare a local media file for a single-use, trusted local CLI approval. Recipient, private file, format, size, digest and caption are bound; preparation does not send.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        filePath: z.string().min(1).max(4096),
+        caption: z.string().max(4096).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(await mutations.prepare(args.recipient, args.filePath, args.caption));
       } catch (error) {
         return errorResult(error);
       }

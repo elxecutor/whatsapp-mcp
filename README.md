@@ -36,8 +36,14 @@ size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
 PDF and Ogg audio. It returns an opaque local path, not binary content. Files
 are plaintext and remain until the user deletes them; a successful signature
 check does not make a file safe to open. Failed downloads remove their partial
-file. Download has offline tests only; media sending and document extraction
-are not yet implemented.
+file. `prepare_send_media` accepts one private regular file directly inside the
+configured media directory, validates a supported format signature and size
+(up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
+to the short-lived single-use local CLI approval. `execute_approved_action`
+rechecks the exact file before sending once. Supported sends are JPEG, PNG,
+MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
+tests cover confinement and approval binding; live media send/download remain
+unverified. Document extraction is not yet implemented.
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and

@@ -8,6 +8,7 @@ const DEFAULT_LIFETIME_MS = 2 * 60_000;
 const MAX_PAYLOAD_BYTES = 32_768;
 const actionSchema = z.enum([
   "send_message",
+  "send_media",
   "reply",
   "forward",
   "edit",

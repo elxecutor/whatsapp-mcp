@@ -116,6 +116,9 @@ describe("MCP stdio handshake", () => {
         readOnlyHint: false,
         openWorldHint: true,
       });
+      expect(
+        listed.tools.find((tool) => tool.name === "prepare_send_media")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
       for (const name of ["list_contacts", "search_contacts", "get_contact"]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,

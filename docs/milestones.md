@@ -633,7 +633,21 @@ size, digest, MIME signature, failed streams, timeouts, stale source, private
 directory checks, partial-file cleanup and rejection of an untrusted URL by
 the pinned Baileys implementation.
 
-Remaining: implement and test approval-bound sending and document extraction;
+`prepare_send_media` binds recipient, configured-directory file path, basename,
+format, size, SHA-256 and caption through the existing short-lived local CLI
+approval. File confinement rejects traversal and symlinks; execution reopens
+and hashes the file before consuming the approval, then sends the same validated
+bytes once. Size is limited to 10 MiB and content signatures support JPEG, PNG,
+MP4, PDF and Ogg audio. Dispatch failure is ambiguous and cannot be retried
+with the consumed approval. Offline tests cover path confinement, symlinks,
+permissions, oversize/mismatched content, exact action binding, changed files,
+replay prevention and ambiguous dispatch. No live send has been performed.
+Regression after adding the send tool: `bun run typecheck`, `bun run lint`,
+`bun test` (162 passed, 950 assertions), `bun run smoke:mcp` (handshake
+registered `prepare_send_media` and `execute_approved_action`) and
+`git diff --check` passed.
+
+Remaining: implement and test document extraction;
 perform separately authorized live send and download tests. Analysis requires
 an explicitly configured backend or client and is not implemented.
 

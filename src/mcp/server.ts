@@ -8,6 +8,7 @@ import { registerContactReads } from "../modules/contacts/tools";
 import { registerGroupMutations } from "../modules/groups/mutation-tools";
 import { GroupMutations } from "../modules/groups/mutations";
 import { registerGroupReads } from "../modules/groups/tools";
+import { MediaMutations } from "../modules/media/send";
 import { registerMediaReads } from "../modules/media/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
@@ -59,19 +60,31 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerMessagingReads(server, deps.repository, deps.config.maxPageSize);
     const groupMutations = new GroupMutations(deps.repository, deps.lifecycle);
     const chatMutations = new ChatMutations(deps.repository, deps.lifecycle);
+    const mediaMutations = new MediaMutations(
+      deps.repository,
+      deps.lifecycle ?? { canSend: () => false, sendMedia: async () => undefined },
+      deps.config.mediaDir,
+    );
     registerMessagingMutations(
       server,
       deps.repository,
       deps.lifecycle,
       groupMutations,
       chatMutations,
+      mediaMutations,
     );
     registerGroupMutations(server, groupMutations);
     registerChatMutations(server, chatMutations);
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
     registerMessageSearch(server, deps.repository, deps.config.maxPageSize);
-    registerMediaReads(server, deps.repository, deps.config.maxPageSize, deps.config.mediaDir);
+    registerMediaReads(
+      server,
+      deps.repository,
+      deps.config.maxPageSize,
+      deps.config.mediaDir,
+      mediaMutations,
+    );
   }
 
   return server;

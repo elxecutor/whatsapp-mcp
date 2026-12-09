@@ -1,4 +1,5 @@
 import {
+  type AnyMessageContent,
   type AuthenticationState,
   DisconnectReason,
   type GroupMetadata,
@@ -413,6 +414,41 @@ export class WhatsAppLifecycle {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
     }
     const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Sends only already validated bytes supplied by the media mutation service. */
+  async sendMedia(
+    recipient: string,
+    media: { mime: string; bytes: Buffer; fileName: string; caption: string },
+  ): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    let content: AnyMessageContent;
+    if (media.mime.startsWith("image/")) {
+      content = {
+        image: media.bytes,
+        mimetype: media.mime,
+        ...(media.caption ? { caption: media.caption } : {}),
+      };
+    } else if (media.mime.startsWith("video/")) {
+      content = {
+        video: media.bytes,
+        mimetype: media.mime,
+        ...(media.caption ? { caption: media.caption } : {}),
+      };
+    } else if (media.mime.startsWith("audio/")) {
+      content = { audio: media.bytes, mimetype: media.mime };
+    } else {
+      content = {
+        document: media.bytes,
+        mimetype: media.mime,
+        fileName: media.fileName,
+        ...(media.caption ? { caption: media.caption } : {}),
+      };
+    }
+    const sent = await this.#socket.sendMessage(recipient, content);
     return sent?.key.id ?? undefined;
   }
 

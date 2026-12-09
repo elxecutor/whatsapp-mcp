@@ -13,6 +13,7 @@ import {
   groupCreateActionSchema,
   groupMutationActionSchema,
 } from "../groups/mutations";
+import { type MediaMutations, sendMediaActionSchema } from "../media/send";
 import { MessagingMutations, mutationActionSchema } from "./mutations";
 
 export function registerMessagingMutations(
@@ -21,6 +22,7 @@ export function registerMessagingMutations(
   lifecycle?: WhatsAppLifecycle,
   groupMutations?: GroupMutations,
   chatMutations?: ChatMutations,
+  mediaMutations?: MediaMutations,
 ) {
   const service = new MessagingMutations(
     repository,
@@ -205,6 +207,7 @@ export function registerMessagingMutations(
           groupCreateActionSchema,
           chatArchiveActionSchema,
           chatMuteActionSchema,
+          sendMediaActionSchema,
         ]),
       },
       annotations: {
@@ -231,6 +234,10 @@ export function registerMessagingMutations(
         if (args.action.action === "add_members" || args.action.action === "remove_members") {
           if (!groupMutations) throw new Error("Group mutations unavailable");
           return okResult(await groupMutations.execute(args.approvalId, args.action));
+        }
+        if (args.action.action === "send_media") {
+          if (!mediaMutations) throw new Error("Media mutations unavailable");
+          return okResult(await mediaMutations.execute(args.approvalId, args.action));
         }
         return okResult(await service.execute(args.approvalId, args.action));
       } catch (error) {
