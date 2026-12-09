@@ -46,7 +46,7 @@ async function withDir(run: (directory: string) => Promise<void>) {
   }
 }
 
-describe("bounded local PDF extraction", () => {
+describe("bounded local document extraction", () => {
   test("extracts local text, returns page coverage and marks document content untrusted", async () => {
     await withDir(async (directory) => {
       const path = join(directory, "fixture.pdf");
@@ -125,6 +125,52 @@ describe("bounded local PDF extraction", () => {
       ).rejects.toMatchObject({
         code: "TIMEOUT",
       });
+    });
+  });
+
+  test("extracts bounded UTF-8 text, Markdown, CSV, logs and valid JSON locally", async () => {
+    await withDir(async (directory) => {
+      for (const [name, value, format] of [
+        ["notes.txt", "Plain text fixture", "txt"],
+        ["notes.md", "# Markdown fixture", "md"],
+        ["table.csv", "name,value\nalpha,1", "csv"],
+        ["events.log", "event fixture", "log"],
+        ["data.json", '{"kind":"fixture"}', "json"],
+      ] as const) {
+        const path = join(directory, name);
+        await writeFile(path, value, { mode: 0o600 });
+        const result = await new DocumentExtraction(directory).extract(path);
+        expect(result.text).toContain(value);
+        expect(result.format).toBe(format);
+        expect(result.partial).toBe(true);
+      }
+    });
+  });
+
+  test("rejects binary, invalid UTF-8 and malformed JSON text files", async () => {
+    await withDir(async (directory) => {
+      for (const [name, bytes] of [
+        ["binary.txt", Buffer.from([0x41, 0, 0x42])],
+        ["invalid.txt", Buffer.from([0xc3, 0x28])],
+        ["invalid.json", Buffer.from("{ malformed }")],
+      ] as const) {
+        const path = join(directory, name);
+        await writeFile(path, bytes, { mode: 0o600 });
+        await expect(new DocumentExtraction(directory).extract(path)).rejects.toMatchObject({
+          code: "UNSUPPORTED",
+        });
+      }
+    });
+  });
+
+  test("caps text-document output at 48 KiB", async () => {
+    await withDir(async (directory) => {
+      const path = join(directory, "large.txt");
+      await writeFile(path, "x".repeat(60 * 1024), { mode: 0o600 });
+      const result = await new DocumentExtraction(directory).extract(path);
+      expect(result.format).toBe("txt");
+      expect(result.truncated).toBe(true);
+      expect(Buffer.byteLength(result.text, "utf8")).toBeLessThanOrEqual(48 * 1024);
     });
   });
 });
