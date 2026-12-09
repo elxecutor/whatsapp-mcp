@@ -14,6 +14,7 @@ describe("loadConfig", () => {
     expect(config.liveTests).toBe(false);
     expect(config.whisperEndpoint).toBeUndefined();
     expect(config.whisperModel).toBe("whisper-1");
+    expect(config.hexCliTranscribe).toBe(false);
   });
 
   test("honours explicit paths and account settings", () => {
@@ -26,6 +27,7 @@ describe("loadConfig", () => {
         WHATSAPP_MCP_MAX_PAGE_SIZE: "25",
         WHATSAPP_MCP_MEDIA_DIR: "/srv/media",
         WHATSAPP_MCP_LIVE_TESTS: "1",
+        WHATSAPP_MCP_HEX_CLI_TRANSCRIBE: "true",
       },
     });
     expect(config.dataDir).toBe("/var/lib/whatsapp-mcp");
@@ -35,6 +37,7 @@ describe("loadConfig", () => {
     expect(config.logLevel).toBe("debug");
     expect(config.maxPageSize).toBe(25);
     expect(config.liveTests).toBe(true);
+    expect(config.hexCliTranscribe).toBe(true);
   });
 
   test("treats sqlite paths as relative to the data directory", () => {

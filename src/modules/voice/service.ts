@@ -3,6 +3,7 @@ import { open, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { AppError, ERROR_CODES } from "../../core/errors";
 import type { WhatsAppRepository } from "../../storage/repository";
+import type { HexCliTranscriber } from "./hex-cli";
 import type { LocalWhisperTranscriber } from "./transcribe";
 import type { VoiceNotes } from "./voice-notes";
 
@@ -13,7 +14,7 @@ export class VoiceTranscriptionService {
   constructor(
     private readonly repo: WhatsAppRepository,
     private readonly notes: VoiceNotes,
-    private readonly transcriber: LocalWhisperTranscriber,
+    private readonly transcriber: LocalWhisperTranscriber | HexCliTranscriber,
     private readonly mediaDirectory: string,
   ) {}
 

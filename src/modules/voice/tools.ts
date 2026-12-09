@@ -4,6 +4,7 @@ import { AppError, ERROR_CODES } from "../../core/errors";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { MediaMutations } from "../media/send";
+import { HexCliTranscriber } from "./hex-cli";
 import { VoiceTranscriptionService } from "./service";
 import { LocalWhisperTranscriber } from "./transcribe";
 import { VoiceNotes } from "./voice-notes";
@@ -16,12 +17,14 @@ export function registerVoiceNoteTools(
   mediaMutations: MediaMutations,
   whisperEndpoint?: string | undefined,
   whisperModel?: string | undefined,
+  hexCliTranscribe = false,
 ): void {
   const voiceNotes = new VoiceNotes(repository, mediaDirectory);
-  const transcriber = new LocalWhisperTranscriber({
-    endpoint: whisperEndpoint,
-    model: whisperModel,
-  });
+  const transcriber = whisperEndpoint
+    ? new LocalWhisperTranscriber({ endpoint: whisperEndpoint, model: whisperModel })
+    : hexCliTranscribe
+      ? new HexCliTranscriber()
+      : new LocalWhisperTranscriber({ model: whisperModel });
   const transcription = new VoiceTranscriptionService(
     repository,
     voiceNotes,

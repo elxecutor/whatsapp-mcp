@@ -15,6 +15,10 @@ const envSchema = z.object({
     .transform((value) => value === "1" || value === "true"),
   WHATSAPP_MCP_WHISPER_ENDPOINT: z.string().url().optional(),
   WHATSAPP_MCP_WHISPER_MODEL: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_HEX_CLI_TRANSCRIBE: z
+    .enum(["0", "1", "true", "false"])
+    .optional()
+    .transform((value) => value === "1" || value === "true"),
 });
 
 export interface Config {
@@ -27,6 +31,7 @@ export interface Config {
   readonly liveTests: boolean;
   readonly whisperEndpoint: string | undefined;
   readonly whisperModel: string;
+  readonly hexCliTranscribe: boolean;
 }
 
 export interface LoadConfigOptions {
@@ -99,5 +104,6 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     liveTests: values.WHATSAPP_MCP_LIVE_TESTS ?? false,
     whisperEndpoint,
     whisperModel: values.WHATSAPP_MCP_WHISPER_MODEL ?? "whisper-1",
+    hexCliTranscribe: values.WHATSAPP_MCP_HEX_CLI_TRANSCRIBE ?? false,
   });
 }

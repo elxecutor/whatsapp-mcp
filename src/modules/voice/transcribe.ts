@@ -11,7 +11,7 @@ export interface TranscriptionResult {
   readonly text: string;
   readonly language: string | null;
   readonly model: string;
-  readonly backend: "local-whisper-compatible";
+  readonly backend: "local-whisper-compatible" | "hex-cli-local";
 }
 
 function assertLocalEndpoint(value: string | undefined): URL | undefined {

@@ -94,6 +94,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       mediaMutations,
       deps.config.whisperEndpoint,
       deps.config.whisperModel,
+      deps.config.hexCliTranscribe,
     );
   }
 

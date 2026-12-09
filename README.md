@@ -29,8 +29,10 @@ SQLite FTS5.
 > PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
 > and PDF downloads were also verified and removed. Milestone 6 has started:
 > voice-note listing and bounded download tools are implemented and offline
-> tested. Local transcription is implemented but disabled until a numeric
-> loopback Whisper-compatible endpoint is configured. Summary/translation are
+> tested. Local transcription is implemented but disabled until either a
+> numeric loopback Whisper-compatible endpoint is configured or Hex CLI
+> transcription is explicitly enabled. The installed Hex model is Parakeet,
+> not Whisper. Summary/translation are
 > client-assisted disclosure tools only (they do not invoke a model), and Ogg
 > voice-note sending uses the trusted single-use CLI approval flow. Status tools
 > are not implemented.

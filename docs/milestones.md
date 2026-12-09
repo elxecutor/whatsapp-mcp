@@ -862,15 +862,39 @@ no binary bytes exposed. The approval execution/one-shot PTT dispatch is
 exercised separately by the offline `MediaMutations` approval test and the
 Baileys lifecycle adapter test.
 
-Environment evidence: FFmpeg 9.1/ffprobe are installed, but `whisper`,
-`whisper-cli`, Python `whisper`/`faster_whisper`/`whisperx`, and a cached
-Hugging Face Whisper model are absent. No real backend was configured or
-installed, and no live voice-note receive/download/transcription/send test was
-performed. A real backend and user-authorized secondary-account recipient are
-required for those gates; mocks do not satisfy them.
+Environment correction after checking the user's Hex install: Hex 3.6.1 has a
+checksum-verified `Parakeet Unified English` 0.6B Q8 GGUF model at
+`~/.local/share/hex/models/parakeet-unified-en-0.6b-Q8_0.gguf`; `hex model
+check` returned `ready` on Intel UHD 620 Vulkan. This is a real local speech
+model, but it is Parakeet (not Whisper) and Hex exposes it through its own CLI,
+not the configured loopback OpenAI-compatible Whisper HTTP endpoint. Added an
+explicit opt-in `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` adapter that uses FFmpeg
+and Hex's local `model transcribe` command with a private temporary WAV, bounded
+output and timeout, and cleanup. The Whisper endpoint takes precedence when
+both backends are configured. `HexCliTranscriber` was exercised against the
+installed selected model using a synthetic silent fixture; it returned an
+empty transcript as expected for no speech. This confirms model invocation,
+not recognition accuracy. Running `hex transcribe --json` against the synthetic
+tone/Ogg fixture separately returned structured `no-speech` (exit 4). No genuine
+speech fixture is presently available. There is still no `whisper`,
+`whisper-cli`, Python `whisper`/`faster_whisper`/`whisperx` runtime or cached
+Hugging Face Whisper model.
 
-Regression evidence: `bun run typecheck`, `bun run lint`, `bun test` (188
-passed, 1,073 assertions across 41 files), `bun run smoke:mcp` (handshake lists
+The WhatsApp MCP connection currently reports `error` (last disconnect code
+408); no live voice-note receive/download/transcription/send test was
+performed. A backend compatible with the configured interface (or a deliberate
+Hex-specific adapter), a spoken test fixture, and a connected authorized
+secondary account/test recipient are needed for remaining live gates. Mocks do
+not satisfy those gates.
+
+`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
+result provenance is labelled `hex-cli-local`. It does not expose a network
+listener. Real installed-model invocation is verified on a no-speech fixture,
+but a spoken-phrase recognition result and Whisper-HTTP backend remain
+unverified.
+
+Regression evidence: `bun run typecheck`, `bun run lint`, `bun test` (190
+passed, 1,077 assertions across 42 files), `bun run smoke:mcp` (handshake lists
 all five voice-note operations; SQLite FTS5 available), and `git diff --check`
 pass.
 
