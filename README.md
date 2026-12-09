@@ -55,8 +55,9 @@ returned to the main list.
 `prepare_mute_chat` accepts a future UTC Unix
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
 permanent mute is unsupported. One approved mute patch was accepted, its exact
-value echoed locally, and the user confirmed the chat was muted. Duration and
-unmute remain unverified.
+value echoed locally, and the user confirmed the chat was muted. A separate
+unmute patch was accepted and the local mute-end field read null; UI
+confirmation and the timed mute's duration remain unverified.
 
 ## Requirements
 
