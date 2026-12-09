@@ -22,13 +22,12 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> CLI-approved test sends for PNG, PDF, MP4 and Ogg and two incoming-media
-> downloads (JPEG and PDF) were exercised against the dedicated test group. The
-> user confirmed PNG, MP4 and PDF appeared, but the initial Ogg sends did not.
-> A corrected Ogg send using Baileys' canonical Opus MIME was submitted once;
-> its local status is `PENDING` and delivery is unconfirmed. Both downloaded
-> test copies were verified and removed. Voice notes and status are not
-> implemented.
+> CLI-approved test sends for PNG, PDF, MP4 and Ogg and incoming-media downloads
+> for JPEG, PDF, PNG, MP4 and Ogg were exercised against the dedicated test group. The
+> user confirmed PNG, MP4, PDF and the corrected Ogg send appeared. Incoming
+> PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
+> and PDF downloads were also verified and removed. Voice notes and status are
+> not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -43,8 +42,8 @@ size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
 PDF and Ogg audio. It returns an opaque local path, not binary content. Files
 are plaintext and remain until the user deletes them; a successful signature
 check does not make a file safe to open. Failed downloads remove their partial
-file. One incoming JPEG and one incoming PDF were downloaded live, signature
-and size verified in private mode `0600`, then removed without opening their
+file. Incoming JPEG, PDF, PNG, MP4 and Ogg originals were downloaded live,
+signature and size verified in private mode `0600`, then removed without opening their
 contents. `prepare_send_media` accepts one private regular file directly inside the
 configured media directory, validates a supported format signature and size
 (up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
@@ -55,12 +54,11 @@ tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
 MP4 and Ogg test sends were submitted; at your explicit request, PNG/MP4/Ogg
 were each submitted one additional time. After the user reported Ogg was not
 visible, the Ogg MIME was corrected to Baileys' canonical Opus type and that
-test was submitted once. Its local record reports `PENDING`; delivery remains
-unconfirmed. Live downloads cover JPEG and PDF; no incoming PNG, MP4 or Ogg
-sample is currently indexed. JPEG sending also remains untested live.
+test was submitted once; the user confirmed it appeared. Live downloads cover
+JPEG, PDF, PNG, MP4 and Ogg; the PNG/MP4/Ogg temporary copies were verified
+with mode `0600`, not opened, and removed. JPEG sending remains untested live.
 The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
-instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME,
-so a live check of the fix is still needed.
+instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
