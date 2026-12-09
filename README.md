@@ -22,10 +22,11 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> two approved media sends (PNG and PDF) and one authorized incoming-media
-> download were exercised against the dedicated test group. Both sends were
-> submitted, but delivery was not independently verified; the downloaded test
-> copy was verified and removed. Voice notes and status are not implemented.
+> two approved media sends (PNG and PDF) and two authorized incoming-media
+> downloads (JPEG and PDF) were exercised against the dedicated test group. The
+> user confirmed the PDF appeared; PNG delivery remains unconfirmed. Both
+> downloaded test copies were verified and removed. Voice notes and status are
+> not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -40,18 +41,19 @@ size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
 PDF and Ogg audio. It returns an opaque local path, not binary content. Files
 are plaintext and remain until the user deletes them; a successful signature
 check does not make a file safe to open. Failed downloads remove their partial
-file. One incoming JPEG was downloaded live, verified as a 175,446-byte original
-with private mode `0600`, then removed. `prepare_send_media` accepts one private regular file directly inside the
+file. One incoming JPEG and one incoming PDF were downloaded live, signature
+and size verified in private mode `0600`, then removed without opening their
+contents. `prepare_send_media` accepts one private regular file directly inside the
 configured media directory, validates a supported format signature and size
 (up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
 to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. Locally CLI-approved test PNG and
-PDF sends were submitted live; neither has independently confirmed delivery.
-The PDF's synced outgoing record reports `PENDING`. The live download covered
-JPEG only; no incoming PDF was present in the test group's current local media
-index, and other supported transfer formats have not been live-tested.
+PDF sends were submitted live; the user confirmed the PDF appeared, while PNG
+delivery remains unknown. The PDF's synced outgoing record reports `PENDING`.
+Live downloads cover JPEG and PDF; PNG, MP4 and Ogg transfers have not been
+live-tested.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
