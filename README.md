@@ -22,11 +22,11 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> two approved media sends (PNG and PDF) and two authorized incoming-media
+> CLI-approved media sends (PNG, PDF, MP4 and Ogg) and two authorized incoming-media
 > downloads (JPEG and PDF) were exercised against the dedicated test group. The
-> user confirmed the PDF appeared; PNG delivery remains unconfirmed. Both
-> downloaded test copies were verified and removed. Voice notes and status are
-> not implemented.
+> user confirmed the PDF appeared; the synced records for the newer PNG, MP4
+> and Ogg sends remain `PENDING`. Both downloaded test copies were verified and
+> removed. Voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -49,11 +49,12 @@ configured media directory, validates a supported format signature and size
 to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
-tests cover confinement and approval binding. Locally CLI-approved test PNG and
-PDF sends were submitted live; the user confirmed the PDF appeared, while PNG
-delivery remains unknown. The PDF's synced outgoing record reports `PENDING`.
-Live downloads cover JPEG and PDF; PNG, MP4 and Ogg transfers have not been
-live-tested.
+tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
+MP4 and Ogg test sends were submitted once. The user confirmed the PDF appeared;
+the newer PNG, MP4 and Ogg records report `PENDING`, which does not prove
+delivery. Live downloads cover JPEG and PDF; no incoming PNG, MP4 or Ogg sample
+is currently indexed for download verification. JPEG sending also remains
+untested live.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
