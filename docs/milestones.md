@@ -1082,9 +1082,11 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   integrity. This verifies shutdown of an active lifecycle owner, not a live
   Baileys network connection.
 - Unit tests cover embedding response validation, loopback-only configuration,
-  ranking, ordinary-text and transcript refresh/deletion, and deterministic
-  labeled retrieval. Full suite: 209 passed, 1 skipped, 0 failed. Typecheck,
-  lint, MCP smoke, and `git diff --check` passed.
+  ranking, ordinary-text and transcript refresh/deletion, deterministic labeled
+  retrieval, and the 5,000-record cap/partial-coverage boundary. The larger
+  fixture verified batch maximum 32 and exactly 5,000 local records embedded.
+  Full suite: 210 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+  `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
   owner service, or frontend protocol. Documented single-client mode remains
@@ -1114,8 +1116,8 @@ capabilities work without an embedding service.
 - Add query filters/pagination, backend identity/version provenance and explicit
   stale-model cleanup. Vectors for older model IDs remain stored but are not
   mixed into results.
-- Large/partial corpus behavior, timeout and cancellation, and shutdown with a
-  live Baileys network connection still need additional coverage.
+- Timeout/cancellation and shutdown with a live Baileys network connection
+  still need additional coverage.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.

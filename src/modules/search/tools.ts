@@ -27,7 +27,7 @@ export function registerMessageSearch(
     "semantic_search",
     {
       description: semantic
-        ? "Search locally synced ordinary text by meaning using the configured loopback embedding backend. Eligible records are embedded and indexed locally on demand; use search_messages for lexical search."
+        ? "Search locally synced ordinary message text and stored voice transcripts by meaning using the configured loopback embedding backend. Eligible records are embedded and indexed locally on demand; use search_messages for lexical search."
         : "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no local embedding backend is configured; use search_messages for lexical search.",
       inputSchema: {
         query: z.string().min(1).max(256),

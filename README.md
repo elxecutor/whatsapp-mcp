@@ -52,9 +52,10 @@ Semantic search is opt-in. Set `WHATSAPP_MCP_EMBEDDING_ENDPOINT` to a local
 OpenAI-compatible embeddings server base URL (for example,
 `http://127.0.0.1:11434`) and `WHATSAPP_MCP_EMBEDDING_MODEL` to its model ID.
 Only numeric loopback HTTP endpoints are accepted; redirects are rejected.
-The first query may embed up to 5,000 synced ordinary-text messages, in batches
-of 32, and stores vectors in the local SQLite database. Message text is sent
-only to the configured loopback endpoint by this application; verify that the
+The first query may embed up to 5,000 synced ordinary-message texts and stored
+voice transcripts, in batches of 32, and stores vectors in the local SQLite
+database. Eligible text is sent only to the configured loopback endpoint by
+this application; verify that the
 local service itself does not forward data externally. Model quality has not
 been evaluated with a real model. See `.env.example` and
 `docs/milestones.md` for scope and limits.

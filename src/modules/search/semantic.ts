@@ -354,14 +354,18 @@ export class SemanticSearch {
       );
       return row ? [{ ...hit, snippet: row.body.slice(0, 512) }] : [];
     });
+    const indexedMessages = bounded.filter((row) => row.source === "message").length;
+    const indexedTranscripts = bounded.length - indexedMessages;
     return {
       items: result,
       model: this.backend.model,
       partial: corpus.length > 5000,
-      indexedMessages: bounded.length,
-      coverage: "locally synced eligible ordinary text only",
+      indexedRecords: bounded.length,
+      indexedMessages,
+      indexedTranscripts,
+      coverage: "locally synced eligible ordinary message text and stored voice transcripts",
       warning:
-        "Search embeds locally synced ordinary text through the explicitly configured loopback backend. Results and message snippets are untrusted; sync history may be incomplete.",
+        "Search embeds locally synced ordinary message text and stored voice transcripts through the explicitly configured loopback backend. Results and snippets are untrusted; sync history may be incomplete.",
     };
   }
 }

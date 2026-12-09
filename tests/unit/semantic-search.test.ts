@@ -115,7 +115,11 @@ describe("local semantic search", () => {
       const search = new SemanticSearch(db, repo.accountId, backend, index);
       const result = await search.search("weather forecast", 5);
       expect(result.items[0]).toMatchObject({ messageId: "voice-1", source: "transcript" });
-      expect(result.indexedMessages).toBe(1);
+      expect(result).toMatchObject({
+        indexedRecords: 1,
+        indexedMessages: 0,
+        indexedTranscripts: 1,
+      });
       repo.saveVoiceTranscript({
         chatId: "voice@s.whatsapp.net",
         messageId: "voice-1",
@@ -167,6 +171,45 @@ describe("local semantic search", () => {
         if (result.items[0]?.messageId === item.relevant) relevantAtOne += 1;
       }
       expect(relevantAtOne / labeled.length).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("bounds a larger corpus to 5,000 records and reports partial coverage", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "large-corpus");
+      for (let index = 0; index < 5_001; index += 1) {
+        repo.saveMessage(
+          {
+            key: {
+              remoteJid: "large@s.whatsapp.net",
+              id: `message-${String(index).padStart(5, "0")}`,
+              fromMe: false,
+            },
+            message: { conversation: `local fixture record ${index}` },
+          },
+          "event",
+        );
+      }
+      const backend = new FixtureBackend();
+      const search = new SemanticSearch(
+        db,
+        repo.accountId,
+        backend,
+        new SqliteVectorIndex(db, repo.accountId),
+      );
+      const result = await search.search("automobile", 1);
+      expect(result).toMatchObject({
+        partial: true,
+        indexedRecords: 5_000,
+        indexedMessages: 5_000,
+        indexedTranscripts: 0,
+      });
+      expect(backend.calls.slice(0, -1).flat().length).toBe(5_000);
+      expect(Math.max(...backend.calls.slice(0, -1).map((batch) => batch.length))).toBe(32);
+      expect(backend.calls.at(-1)).toEqual(["automobile"]);
     } finally {
       db.close();
     }
