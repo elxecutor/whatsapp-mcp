@@ -22,11 +22,14 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> media download is offline-tested only; voice notes and status are not implemented.
+> one approved media send and one authorized incoming-media download were
+> exercised against the dedicated test group. The send was submitted but delivery
+> was not independently verified; the downloaded test copy was verified and
+> removed. Voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
-Milestone 5 is in progress. `list_media` and `get_media_metadata` read
+Milestone 5 is verified for its implemented, documented scope. `list_media` and `get_media_metadata` read
 bounded metadata from locally synced, safely indexed messages; metadata is
 sender-declared and may be incomplete. They do not download media or expose
 media keys or URLs. `download_media` fetches a supported original to the
@@ -36,20 +39,23 @@ size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
 PDF and Ogg audio. It returns an opaque local path, not binary content. Files
 are plaintext and remain until the user deletes them; a successful signature
 check does not make a file safe to open. Failed downloads remove their partial
-file. `prepare_send_media` accepts one private regular file directly inside the
+file. One incoming JPEG was downloaded live, verified as a 175,446-byte original
+with private mode `0600`, then removed. `prepare_send_media` accepts one private regular file directly inside the
 configured media directory, validates a supported format signature and size
 (up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
 to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
-tests cover confinement and approval binding; live media send/download remain
-unverified. `extract_document_text` extracts local PDFs only using pinned
+tests cover confinement and approval binding. One locally CLI-approved test PNG
+was submitted live; delivery remains unknown. `extract_document_text` extracts local PDFs only using pinned
 `pdfjs-dist`; it accepts only a private file directly inside the media
 directory, limits input to 10 MiB, processes at most 40 pages, and returns at
 most 48 KiB of text. Malformed, encrypted, unsupported, or oversized files
 fail with structured errors. Extracted text is untrusted input, may be
 incomplete, and is not a malware or safety scan. No document contents are
-sent to an external service.
+sent to an external service. Semantic analysis is unavailable because no
+configured analysis backend is present; other live media formats were not
+verified.
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and

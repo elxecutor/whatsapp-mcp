@@ -216,4 +216,37 @@ describe("bounded media downloads", () => {
       expect(await readdir(mediaDir)).toEqual([]);
     });
   });
+
+  test("accepts canonical base64 media key and SHA-256 values from synced protobuf messages", async () => {
+    await fixture(async ({ repo, mediaDir }) => {
+      repo.db
+        .query(
+          "UPDATE messages SET message_json=? WHERE account_id=? AND chat_jid=? AND message_id=?",
+        )
+        .run(
+          JSON.stringify({
+            key,
+            message: {
+              documentMessage: {
+                mimetype: "application/pdf",
+                fileLength: pdf.length,
+                fileSha256: createHash("sha256").update(pdf).digest("base64"),
+                mediaKey: Buffer.alloc(32, 1).toString("base64"),
+                directPath: "/fixture",
+                fileName: "fixture.pdf",
+              },
+            },
+          }),
+          "fixture",
+          key.remoteJid,
+          key.id,
+        );
+      const result = await new MediaDownloads(repo, mediaDir, fake(pdf)).download(
+        key.remoteJid,
+        key.id,
+      );
+      expect(result.sizeBytes).toBe(pdf.length);
+      expect(await readFile(result.path)).toEqual(pdf);
+    });
+  });
 });

@@ -598,7 +598,7 @@ identity mapping remain partial or unsupported as described above.
 
 ---
 
-## Milestone 5 — P1: media and documents — **in progress**
+## Milestone 5 — P1: media and documents — **verified for documented scope**
 
 Dependencies: Milestones 1–2.
 
@@ -613,9 +613,10 @@ does not establish content validity or original availability; view-once,
 disappearing, wrapped and oversized data may be excluded. Coverage is partial.
 Offline unit and MCP integration tests exercise pagination, account isolation,
 excluded messages, bounded output, secret withholding and invalid references.
-No Milestone 5 live verification has been performed.
-Regression: `bun run typecheck`, `bun run lint`, `bun test` (150 passed,
-900 assertions), `bun run smoke:mcp` and `git diff --check` passed.
+Live coverage is partial: one approved test PNG send was accepted upstream
+with a message ID, but delivery was not independently confirmed; one user-sent
+incoming image was downloaded successfully. Other media formats and larger
+files have not been live-tested.
 
 `download_media` downloads supported originals to opaque names in a private
 local directory. The 10 MiB and 30-second bounds apply to full downloads;
@@ -625,8 +626,8 @@ timed-out attempts remove temporary files. It does not request reuploads or
 retry; expired/unavailable content returns a structured error. Supported
 signatures are JPEG, PNG, MP4, PDF and Ogg. Signature checks are not malware
 scanning, and the sender's digest is not independent proof of trustworthiness.
-Successful plaintext files persist until manually removed. No live download has
-been performed; fixture tests cannot establish server compatibility.
+Successful plaintext files persist until manually removed; the live test copy
+was removed after local verification.
 Offline regression: `bun run typecheck`, `bun run lint`, `bun test` (158 passed,
 931 assertions), `bun run smoke:mcp` and `git diff --check` passed. Tests cover
 size, digest, MIME signature, failed streams, timeouts, stale source, private
@@ -668,12 +669,22 @@ ID; delivery/read status remains unknown and no retry occurred. A subsequent
 single download attempt for that exact outgoing message failed safely before
 network access with `UNAVAILABLE` because its locally synced message record had
 no media key or file digest (only URL/direct-path fields). Do not retry this
-message. To verify downloads, the user must send a non-sensitive image into
-the dedicated test group so the local event contains incoming decryption
-metadata; after that, one explicitly scoped download can be attempted.
+message. After the user sent a non-sensitive image into the dedicated test
+group, the locally synced incoming image was downloaded once as a 175,446-byte
+JPEG original. Local verification confirmed the JPEG signature, exact size,
+and private mode `0600`; the downloaded test copy was then removed. No media
+content or identity was retained in this ledger.
 
-Remaining: authorized live download verification. Analysis requires an
-explicitly configured backend or client and is not implemented.
+The first incoming download attempt revealed that synced Baileys media keys and
+digests may be canonical base64 strings, not byte arrays. The downloader now
+strictly decodes either representation and rejects invalid/noncanonical base64;
+an offline regression test covers this live representation.
+
+Gate result: verified for the documented implementation. Offline regression:
+`bun run typecheck`, `bun run lint`, `bun test` (167 passed, 967 assertions),
+`bun run smoke:mcp` and `git diff --check` passed. `analyze_media` remains
+unsupported because no configured analysis backend/client is present; no
+claim of live verification is made for other formats.
 
 Gate: fixture and authorized live send/download tests, file size limits,
 traversal and MIME mismatch rejection, cleanup and unavailable media handling.

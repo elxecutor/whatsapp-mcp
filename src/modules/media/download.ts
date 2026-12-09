@@ -28,6 +28,20 @@ const fields: Record<Kind, string> = {
   audio: "audioMessage",
 };
 
+function fixedBytes(value: unknown, length: number): Buffer | undefined {
+  if (value instanceof Uint8Array) {
+    return value.length === length ? Buffer.from(value) : undefined;
+  }
+  if (
+    typeof value !== "string" ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
+    return undefined;
+  }
+  const bytes = Buffer.from(value, "base64");
+  return bytes.length === length && bytes.toString("base64") === value ? bytes : undefined;
+}
+
 // Signatures are deliberately narrow. These identify containers, not safety.
 function matchesSignature(mime: string, data: Buffer): boolean {
   switch (mime) {
@@ -92,13 +106,11 @@ export class MediaDownloads {
     if (!row) throw new AppError(ERROR_CODES.NOT_FOUND, "Media message not found in local data");
     const message = JSON.parse(row.message_json, BufferJSON.reviver);
     const media = message?.message?.[fields[kind]];
-    const key = media?.mediaKey;
-    const digest = media?.fileSha256;
+    const key = fixedBytes(media?.mediaKey, 32);
+    const digest = fixedBytes(media?.fileSha256, 32);
     if (
-      !(key instanceof Uint8Array) ||
-      key.length !== 32 ||
-      !(digest instanceof Uint8Array) ||
-      digest.length !== 32 ||
+      !key ||
+      !digest ||
       (typeof media.directPath !== "string" && typeof media.url !== "string")
     ) {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Media download information is incomplete");
