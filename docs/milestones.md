@@ -1053,7 +1053,7 @@ limitations, not claims of verified behavior.
 
 ---
 
-## Milestone 8 — P2: semantic search and multi-client local operation — **in progress**
+## Milestone 8 — P2: semantic search and multi-client local operation — **in progress (real-model quality deferred)**
 
 Dependencies: Milestones 1–9 (lexical search, storage).
 
@@ -1083,7 +1083,7 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   Baileys network connection.
 - Unit tests cover embedding response validation, loopback-only configuration,
   ranking, ordinary-text and transcript refresh/deletion, and deterministic
-  labeled retrieval. Full suite: 208 passed, 1 skipped, 0 failed. Typecheck,
+  labeled retrieval. Full suite: 209 passed, 1 skipped, 0 failed. Typecheck,
   lint, MCP smoke, and `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
@@ -1098,23 +1098,32 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   deterministic fake backend; it tests ranking/index mechanics, **not** the
   quality of any real embedding model.
 
+### Scope decision
+
+On 2026-12-09 the user said a real embedding model is not needed. The optional
+semantic backend remains disabled unless explicitly configured; no model was
+installed or downloaded. Real-model retrieval metrics are intentionally
+deferred and are not evidence of quality. Lexical search and other MCP
+capabilities work without an embedding service.
+
 ### Remaining acceptance work
 
-- Test against at least one real local embedding model using a reviewed,
-  representative labeled query set and record actual retrieval metrics.
+- Real-model retrieval quality remains unverified and deferred per the user's
+  direction; do not install/download a model or send content to a hosted API
+  unless the user later requests that evaluation.
 - Add query filters/pagination, backend identity/version provenance and explicit
   stale-model cleanup. Vectors for older model IDs remain stored but are not
   mixed into results.
-- Test migration upgrade from an existing populated v8 database, large/partial
-  corpora, timeout and cancellation behavior, and shutdown with a live Baileys
-  network connection.
+- Large/partial corpus behavior, timeout and cancellation, and shutdown with a
+  live Baileys network connection still need additional coverage.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.
 
-Gate remains open until real-model retrieval evaluation is recorded and
-remaining migration/backend edge cases are verified. Concurrent clients remain
-unsupported; single-client operation is the documented mode.
+Gate remains open for the listed implementation and reliability work. The
+real-model quality evaluation is deferred, not a claim of verified model
+quality. Concurrent clients remain unsupported; single-client operation is
+the documented mode.
 
 ---
 

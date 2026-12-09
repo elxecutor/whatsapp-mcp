@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { initAuthCreds } from "@whiskeysockets/baileys";
+import { applyMigrations } from "../../src/storage/migrations";
 import { WhatsAppRepository } from "../../src/storage/repository";
 import { createAuthState } from "../../src/whatsapp/auth-state";
 
@@ -62,6 +63,73 @@ describe("WhatsAppRepository", () => {
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
       n: 9,
     });
+  });
+
+  test("migration 9 preserves indexed message vectors from a populated v8 database", () => {
+    const repository = createRepository();
+    repository.saveMessage(
+      {
+        key: { remoteJid: "123@s.whatsapp.net", id: "migrated", fromMe: false },
+        message: { conversation: "migration fixture" },
+      },
+      "event",
+    );
+    const db = repository.db;
+    db.exec(`
+      DROP TRIGGER semantic_vectors_transcript_delete;
+      DROP TRIGGER semantic_vectors_message_tombstone;
+      DROP INDEX semantic_vectors_account_model;
+      DROP TABLE semantic_vectors;
+      CREATE TABLE semantic_vectors (
+        account_id TEXT NOT NULL, chat_jid TEXT NOT NULL, message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '', model TEXT NOT NULL,
+        text_sha256 TEXT NOT NULL, dimensions INTEGER NOT NULL, vector_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,chat_jid,message_id,participant_jid,model),
+        FOREIGN KEY(account_id,chat_jid,message_id,participant_jid)
+          REFERENCES messages(account_id,chat_jid,message_id,participant_jid) ON DELETE CASCADE
+      );
+      CREATE INDEX semantic_vectors_account_model ON semantic_vectors(account_id,model);
+      CREATE TRIGGER semantic_vectors_message_tombstone AFTER UPDATE OF tombstone_scope ON messages
+        WHEN NEW.tombstone_scope IS NOT NULL BEGIN
+        DELETE FROM semantic_vectors WHERE account_id=OLD.account_id
+          AND chat_jid=OLD.chat_jid AND message_id=OLD.message_id
+          AND participant_jid=OLD.participant_jid;
+      END;
+    `);
+    db.query(
+      `INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,model,
+        text_sha256,dimensions,vector_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      repository.accountId,
+      "123@s.whatsapp.net",
+      "migrated",
+      "",
+      "model-v8",
+      "a".repeat(64),
+      2,
+      "[0.25,0.75]",
+      new Date(0).toISOString(),
+    );
+    db.query("DELETE FROM schema_migrations WHERE version=9").run();
+
+    applyMigrations(db);
+
+    expect(
+      db
+        .query(
+          `SELECT source,model,text_sha256,dimensions,vector_json FROM semantic_vectors
+           WHERE account_id=? AND message_id='migrated'`,
+        )
+        .get(repository.accountId),
+    ).toEqual({
+      source: "message",
+      model: "model-v8",
+      text_sha256: "a".repeat(64),
+      dimensions: 2,
+      vector_json: "[0.25,0.75]",
+    });
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
   test("persists Baileys auth creds and Uint8Array key values", async () => {
