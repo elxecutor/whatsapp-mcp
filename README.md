@@ -8,7 +8,8 @@ SQLite FTS5.
 > connection ownership, event ingestion and read-only connection status are
 > implemented. QR linking, restart and message receipt were exercised with an
 > authorized test account. A live unlink request removed local credentials and
-> the user confirmed the device disappeared; relinking after the fix is pending.
+> the user confirmed the device disappeared. Relinking with the fix was reported,
+> the lock was released, and the MCP reconnected from stored credentials.
 > Read-only chat/message tools are available for synced data. One approved text
 > send was submitted live and the user reported receipt; a protocol delivery
 > receipt was not independently confirmed. One quoted reply was submitted live;

@@ -111,7 +111,7 @@ Milestone 1 — authentication, connection and persistence.
 
 ---
 
-## Milestone 1 — P0: authentication, connection and persistence — **in progress**
+## Milestone 1 — P0: authentication, connection and persistence — **verified**
 
 Dependencies: Milestone 0.
 
@@ -173,7 +173,7 @@ normalization, tombstone replay protection, history coverage, QR callback,
 connection identity, transient reconnect, terminal logout behavior, lock
 exclusion and stale-lock recovery.
 
-### Live gate — partial
+### Live gate — verified for the implemented scope
 
 Using the user-authorized test account on 2026-12-08:
 
@@ -192,7 +192,10 @@ Using the user-authorized test account on 2026-12-08:
   local credential removal. A read-only database check found zero credential
   and signal-key rows and `logged_out` state. The CLI then exited with a
   late-event/closed-database exception. The user subsequently confirmed the
-  device no longer appeared in Linked Devices. Relinking with the fix is pending.
+  device no longer appeared in Linked Devices. The user then reported relinking
+  with the fix; local checks observed credentials and keys present, a released
+  connection lock and disconnected state after the CLI ended. A separate MCP
+  process subsequently opened from the stored credentials.
 
 Shutdown remediation: socket events are now ignored after stop/unlink or socket
 replacement, preventing late callbacks from touching a closed database or
@@ -216,8 +219,9 @@ device from WhatsApp's Linked Devices.
 
 Baileys 7.1.1 declares Node >=20, while this project is constrained to Bun.
 Live pairing, event ingestion and restart have been demonstrated under Bun.
-User-confirmed remote device removal was observed after a logout request, but
-the old CLI crashed during shutdown; relinking with the fix remains pending.
+User-confirmed remote device removal was observed after a logout request. The
+old CLI crashed during shutdown; after the offline fix, the user reported
+relinking and a separate MCP process opened using the stored credentials.
 The live test proves only the account/session and events observed during this
 run, not complete history or general reliability.
 
@@ -227,7 +231,6 @@ run, not complete history or general reliability.
   hardening at Milestone 9.
 - Local auth and messages are plaintext inside a permission-restricted data
   directory.
-- Relink with the shutdown fix and verify the connection and clean shutdown.
 - The revised interactive unlink confirmation path has offline tests only; do
   not repeat remote logout without separate approval.
 
@@ -334,9 +337,8 @@ was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
 The stated Milestone 2 gate is met for the implemented scope. Other group-message
-variants have not all been separately validated live. Milestone 1 remains in
-progress because relinking after the live unlink and shutdown fix is pending.
-The documented restrictions remain.
+variants have not all been separately validated live. The documented
+restrictions remain.
 
 Group-reply preparation initially rejected an incoming text with accompanying
 sender-key distribution metadata. It now permits that metadata only for group
@@ -571,6 +573,23 @@ media key. Message pagination returned distinct results and an explicitly dated
 test message matched inclusive equal start/end timestamps. All three tools
 reported partial coverage. No message content, contact ID or group ID is
 recorded in this ledger, and no mutation was performed.
+
+After relinking, the MCP process used approximately one CPU core for over ten
+minutes and requests were interrupted. The previous FTS update triggers used
+unindexed account/chat/message predicates; `EXPLAIN QUERY PLAN` showed a virtual
+table scan for each delete. Migration 6 rebuilds message and attachment FTS
+using the source rowid, adds indexed keys for conversation FTS, and skips index
+rewrites when searchable fields are unchanged. `bun run scripts/search-write-benchmark.ts`
+measured 500 synthetic metadata-only updates among 5,000 records at 3,687.075 ms
+before and 30.937 ms after (119.18x in that in-memory fixture; not a production
+guarantee). A private database-copy rehearsal migrated from version 5 to 6 in
+5,210 ms, preserved index counts and passed `quick_check`. The live database
+was backed up again, migrated to version 6 and passed `quick_check`; after
+reconnect the MCP reported `open`, the controlled search found its expected
+message and three status calls took 14, 12 and 11 ms. No contents, identities
+or secrets were logged. Backups remain sensitive plaintext. The final offline
+regression after the fix passed typecheck, lint, `bun test` (147 passed,
+871 assertions), MCP smoke and `git diff --check`.
 
 Gate: deterministic fixtures verify combined filters, Unicode, date boundaries,
 updates/deletes, injection resistance and pagination; latency measured.

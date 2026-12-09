@@ -84,6 +84,72 @@ const boundedColumn = (column: string, max: number) =>
 const chatSearchText = `jid || ' ' || ${boundedColumn("name", 512)}`;
 const contactSearchText = `jid || ' ' || ${boundedColumn("name", 512)} || ' ' ||
   ${boundedColumn("notify", 512)} || ' ' || ${boundedColumn("username", 512)}`;
+const fastMessageInsert = `
+  INSERT INTO message_fts(rowid,account_id,chat_jid,message_id,participant_jid,body)
+  SELECT rowid,account_id,chat_jid,message_id,participant_jid,${plainMessageText}
+  FROM messages WHERE rowid=NEW.rowid AND tombstone_scope IS NULL
+    AND length(CAST(message_json AS BLOB))<=24000
+    AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
+`;
+const fastAttachmentInsert = `
+  INSERT INTO attachment_fts(rowid,account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
+  SELECT rowid,account_id,chat_jid,message_id,participant_jid,${attachmentType},${attachmentName},${attachmentCaption}
+  FROM messages WHERE rowid=NEW.rowid AND tombstone_scope IS NULL
+    AND length(CAST(message_json AS BLOB))<=24000 AND (${attachmentType}) IS NOT NULL;
+`;
+const messageIdentityChanged = `OLD.rowid IS NOT NEW.rowid OR OLD.account_id IS NOT NEW.account_id OR
+  OLD.chat_jid IS NOT NEW.chat_jid OR OLD.message_id IS NOT NEW.message_id OR
+  OLD.participant_jid IS NOT NEW.participant_jid OR
+  OLD.tombstone_scope IS NOT NEW.tombstone_scope`;
+const oldExpression = (value: string) => value.replaceAll("message_json", "OLD.message_json");
+const newExpression = (value: string) => value.replaceAll("message_json", "NEW.message_json");
+const sizeEligibilityChanged = `(
+  CASE WHEN length(CAST(OLD.message_json AS BLOB))<=24000 THEN 1 ELSE 0 END
+  IS NOT CASE WHEN length(CAST(NEW.message_json AS BLOB))<=24000 THEN 1 ELSE 0 END
+)`;
+const messageIndexChanged = `${messageIdentityChanged} OR ${sizeEligibilityChanged}
+  OR (${oldExpression(plainMessageText)}) IS NOT (${newExpression(plainMessageText)})`;
+const attachmentIndexChanged = `${messageIdentityChanged} OR ${sizeEligibilityChanged}
+  OR (${oldExpression(attachmentType)}) IS NOT (${newExpression(attachmentType)})
+  OR (${oldExpression(attachmentName)}) IS NOT (${newExpression(attachmentName)})
+  OR (${oldExpression(attachmentCaption)}) IS NOT (${newExpression(attachmentCaption)})`;
+const chatIndexChanged = `OLD.account_id IS NOT NEW.account_id OR OLD.jid IS NOT NEW.jid OR OLD.name IS NOT NEW.name`;
+const contactIndexChanged = `${chatIndexChanged} OR OLD.notify IS NOT NEW.notify OR OLD.username IS NOT NEW.username`;
+const conversationTrigger = (
+  table: "chats" | "contacts",
+  source: "chat" | "contact",
+  body: string,
+  changed: string,
+) => `
+  CREATE TRIGGER conversation_${table}_insert AFTER INSERT ON ${table} BEGIN
+    INSERT INTO conversation_search_keys(account_id,source,jid)
+      SELECT account_id,'${source}',jid FROM ${table}
+      WHERE rowid=NEW.rowid AND length(CAST(jid AS BLOB))<=255;
+    INSERT INTO conversation_fts(rowid,account_id,source,jid,body)
+      SELECT (SELECT id FROM conversation_search_keys k WHERE k.account_id=${table}.account_id
+        AND k.source='${source}' AND k.jid=${table}.jid),
+        account_id,'${source}',jid,${body} FROM ${table}
+      WHERE rowid=NEW.rowid AND length(CAST(jid AS BLOB))<=255;
+  END;
+  CREATE TRIGGER conversation_${table}_update AFTER UPDATE ON ${table} WHEN ${changed} BEGIN
+    DELETE FROM conversation_fts WHERE rowid=(SELECT id FROM conversation_search_keys
+      WHERE account_id=OLD.account_id AND source='${source}' AND jid=OLD.jid);
+    DELETE FROM conversation_search_keys WHERE account_id=OLD.account_id AND source='${source}' AND jid=OLD.jid;
+    INSERT INTO conversation_search_keys(account_id,source,jid)
+      SELECT account_id,'${source}',jid FROM ${table}
+      WHERE rowid=NEW.rowid AND length(CAST(jid AS BLOB))<=255;
+    INSERT INTO conversation_fts(rowid,account_id,source,jid,body)
+      SELECT (SELECT id FROM conversation_search_keys k WHERE k.account_id=${table}.account_id
+        AND k.source='${source}' AND k.jid=${table}.jid),
+        account_id,'${source}',jid,${body} FROM ${table}
+      WHERE rowid=NEW.rowid AND length(CAST(jid AS BLOB))<=255;
+  END;
+  CREATE TRIGGER conversation_${table}_delete AFTER DELETE ON ${table} BEGIN
+    DELETE FROM conversation_fts WHERE rowid=(SELECT id FROM conversation_search_keys
+      WHERE account_id=OLD.account_id AND source='${source}' AND jid=OLD.jid);
+    DELETE FROM conversation_search_keys WHERE account_id=OLD.account_id AND source='${source}' AND jid=OLD.jid;
+  END;
+`;
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -350,6 +416,72 @@ export const MIGRATIONS: readonly Migration[] = [
         AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
       INSERT INTO attachment_fts(account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
       ${attachmentSelect};
+    `,
+  },
+  {
+    version: 6,
+    name: "indexed_fts_write_keys",
+    sql: `
+      DROP TRIGGER message_fts_insert;
+      DROP TRIGGER message_fts_update;
+      DROP TRIGGER message_fts_delete;
+      DROP TRIGGER attachment_fts_insert;
+      DROP TRIGGER attachment_fts_update;
+      DROP TRIGGER attachment_fts_delete;
+      DROP TRIGGER conversation_chats_insert;
+      DROP TRIGGER conversation_chats_update;
+      DROP TRIGGER conversation_chats_delete;
+      DROP TRIGGER conversation_contacts_insert;
+      DROP TRIGGER conversation_contacts_update;
+      DROP TRIGGER conversation_contacts_delete;
+      DELETE FROM message_fts;
+      DELETE FROM attachment_fts;
+      DELETE FROM conversation_fts;
+      CREATE TABLE conversation_search_keys (
+        id INTEGER PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        source TEXT NOT NULL CHECK(source IN ('chat','contact')),
+        jid TEXT NOT NULL,
+        UNIQUE(account_id,source,jid)
+      );
+      CREATE TRIGGER message_fts_insert AFTER INSERT ON messages BEGIN ${fastMessageInsert} END;
+      CREATE TRIGGER message_fts_update AFTER UPDATE ON messages WHEN ${messageIndexChanged} BEGIN
+        DELETE FROM message_fts WHERE rowid=OLD.rowid;
+        ${fastMessageInsert}
+      END;
+      CREATE TRIGGER message_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM message_fts WHERE rowid=OLD.rowid;
+      END;
+      CREATE TRIGGER attachment_fts_insert AFTER INSERT ON messages BEGIN ${fastAttachmentInsert} END;
+      CREATE TRIGGER attachment_fts_update AFTER UPDATE ON messages WHEN ${attachmentIndexChanged} BEGIN
+        DELETE FROM attachment_fts WHERE rowid=OLD.rowid;
+        ${fastAttachmentInsert}
+      END;
+      CREATE TRIGGER attachment_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM attachment_fts WHERE rowid=OLD.rowid;
+      END;
+      ${conversationTrigger("chats", "chat", chatSearchText, chatIndexChanged)}
+      ${conversationTrigger("contacts", "contact", contactSearchText, contactIndexChanged)}
+      INSERT INTO message_fts(rowid,account_id,chat_jid,message_id,participant_jid,body)
+        SELECT rowid,account_id,chat_jid,message_id,participant_jid,${plainMessageText}
+        FROM messages WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
+          AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
+      INSERT INTO attachment_fts(rowid,account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
+        SELECT rowid,account_id,chat_jid,message_id,participant_jid,${attachmentType},${attachmentName},${attachmentCaption}
+        FROM messages WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
+          AND (${attachmentType}) IS NOT NULL;
+      INSERT INTO conversation_search_keys(account_id,source,jid)
+        SELECT account_id,'chat',jid FROM chats WHERE length(CAST(jid AS BLOB))<=255;
+      INSERT INTO conversation_search_keys(account_id,source,jid)
+        SELECT account_id,'contact',jid FROM contacts WHERE length(CAST(jid AS BLOB))<=255;
+      INSERT INTO conversation_fts(rowid,account_id,source,jid,body)
+        SELECT (SELECT id FROM conversation_search_keys k WHERE k.account_id=chats.account_id
+          AND k.source='chat' AND k.jid=chats.jid),account_id,'chat',jid,${chatSearchText}
+        FROM chats WHERE length(CAST(jid AS BLOB))<=255;
+      INSERT INTO conversation_fts(rowid,account_id,source,jid,body)
+        SELECT (SELECT id FROM conversation_search_keys k WHERE k.account_id=contacts.account_id
+          AND k.source='contact' AND k.jid=contacts.jid),account_id,'contact',jid,${contactSearchText}
+        FROM contacts WHERE length(CAST(jid AS BLOB))<=255;
     `,
   },
 ];
