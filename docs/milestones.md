@@ -891,20 +891,27 @@ PTT note in the test group (2026-12-09 19:26 UTC, declared 7,947 bytes). The
 live `download_voice_note` tool downloaded it successfully as an Ogg file. The
 downloaded bytes were passed to the actual local `HexCliTranscriber` with Hex's
 verified Parakeet model, which recognized “Afar, what do you do for a living?”
-The temporary downloaded `.bin` was removed in a `finally` cleanup. This
-verifies receive/list, WhatsApp media download and real local transcription on
-live WhatsApp audio. However, the running OpenCode MCP tool host has
-`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE` disabled: calling its `transcribe_voice_note`
-returned `UNSUPPORTED` before downloading. Thus the live sample was transcribed
-through the same real adapter directly, not end-to-end through that MCP tool,
-and transcript DB persistence/FTS on live content remains unverified. Enabling
-the Hex opt-in in the MCP server's environment and reconnecting it is needed to
-close that integration gate. The live approved-send gate still requires user
-approval of the prepared action in the trusted local CLI.
+The temporary downloaded `.bin` was removed in a `finally` cleanup. After this
+direct check, project `opencode.json` was explicitly configured with
+`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` and the MCP server reconnected. The actual
+`transcribe_voice_note` MCP tool then succeeded on that same live note, returned
+backend `hex-cli-local` and model `Parakeet Unified English`, and reported the
+temporary download removed. `summarize_voice_note` subsequently returned the
+matching transcript from storage (`modelInvoked=false`), verifying live
+transcript persistence and disclosure. Live receive/list, media download, real
+local recognition, MCP execution and stored-transcript retrieval have all
+passed.
+
+For the remaining live-send gate, `prepare_send_audio` is prepared for the
+known spoken-phrase fixture to the same test group. It is a PTT Ogg action,
+19,466 bytes, single-use and CLI-approved; preparation did not send anything.
+The action is pending the user's trusted local CLI approval and expires at
+2026-12-09T19:34:10.166Z. No live audio has been sent yet.
 
 `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
 result provenance is labelled `hex-cli-local`. It does not expose a network
-listener. Repeat spoken-fixture test with
+listener. The project MCP configuration opts in locally. Repeat the known
+spoken-fixture test with
 `WHATSAPP_MCP_TEST_HEX=1 bun test tests/unit/hex-cli-transcriber.test.ts`.
 Whisper-HTTP remains a separate backend and is not configured.
 

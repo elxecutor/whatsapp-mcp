@@ -6,7 +6,8 @@
         "type": "local",
         "command": ["bun", "run", "src/index.ts"],
         "environment": {
-          "WHATSAPP_MCP_LOG_LEVEL": "info"
+          "WHATSAPP_MCP_LOG_LEVEL": "info",
+          "WHATSAPP_MCP_HEX_CLI_TRANSCRIBE": "1"
         }
       }
     }
