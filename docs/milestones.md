@@ -423,7 +423,7 @@ No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
 read no longer included the participant. The user confirmed removal in WhatsApp.
-Live creation and mute-duration confirmation remain pending.
+Live group creation user confirmation and mute-duration confirmation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
@@ -432,7 +432,11 @@ Baileys `groups.d.ts` declares `groupCreate(subject, participants)` returning
 group metadata. Exceptions, timeouts and malformed responses remain ambiguous
 and are not retried. Offline verification: `bun run typecheck`, `bun run lint`,
 `bun test` (118 passed, 661 assertions), `bun run smoke:mcp`, and
-`git diff --check` passed. No live group was created.
+`git diff --check` passed. A separately authorized and CLI-approved live
+creation was submitted once; Baileys returned a group ID, the locally synced
+chat showed the requested subject, and a subsequent partial metadata read
+contained the requested phone ID. User confirmation remains pending. No group
+identifier, participant identifier, or invite material is recorded here.
 
 `prepare_archive_chat` and `prepare_unarchive_chat` bind an explicit locally
 observed message key, validated UTC timestamp and full snapshot hash without

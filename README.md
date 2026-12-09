@@ -44,8 +44,9 @@ no longer showed the member, and the user confirmed removal. No automatic retry
 occurred.
 Other group mutations remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
-automatically. Group creation can likewise be prepared with an exact subject and
-participant IDs, but has only been tested offline. Archive/unarchive preparation
+automatically. One approved group creation returned a group ID, and the requested
+participant appeared in a subsequent partial metadata read; user confirmation
+remains pending. Archive/unarchive preparation
 requires an explicitly selected, timestamped local message reference; partial
 sync means it is not guaranteed to be the latest WhatsApp message. One approved
 archive patch was accepted; a partial local chat read showed archived state and
