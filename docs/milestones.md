@@ -423,8 +423,7 @@ No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
 read no longer included the participant. The user confirmed removal in WhatsApp.
-Live creation remains pending; mute user confirmation and unmute validation are
-pending.
+Live creation, mute-duration confirmation and unmute validation remain pending.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
@@ -464,7 +463,8 @@ Offline verification: `bun run typecheck`, `bun run lint`, `bun test` (130
 passed, 738 assertions), `bun run smoke:mcp` and `git diff --check` passed.
 A separately approved one-hour mute was submitted once to the authorized test
 group; the patch was accepted and local chat data echoed the exact requested
-millisecond value. WhatsApp UI state and duration, and unmute, remain unverified.
+millisecond value. The user confirmed the chat was muted, but did not confirm
+the expiry time. Duration and unmute remain unverified.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.

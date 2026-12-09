@@ -76,7 +76,7 @@ Status legend for **Upstream**:
 | `prepare_remove_members` | `groupParticipantsUpdate(jid, participants, 'remove')`    | Supported | implemented; offline tested | New authorized attempt returned 200; removal user-confirmed | Exact IDs; up to 10; server enforces permissions.                                                         |
 | `prepare_archive_chat`   | `chatModify({ archive: true, lastMessages }, jid)`        | Supported | implemented; offline tested | Accepted and user-confirmed                                 | Explicit bound message reference; sync may be incomplete.                                                 |
 | `prepare_unarchive_chat` | `chatModify({ archive: false, ... })`                     | Supported | implemented; offline tested | Accepted and user-confirmed                                 | Explicit bound message reference; sync may be incomplete.                                                 |
-| `prepare_mute_chat`      | `chatModify({ mute }, jid)`                               | Partial   | implemented; offline tested | Mute accepted; exact value echoed locally; UI pending       | Explicit future epoch milliseconds or null; no permanent mute; units not live-verified on pinned version. |
+| `prepare_mute_chat`      | `chatModify({ mute }, jid)`                               | Partial   | implemented; offline tested | Mute user-confirmed; expiration and unmute unverified       | Explicit future epoch milliseconds or null; no permanent mute; units not live-verified on pinned version. |
 
 ## Lexical search (Milestone 4)
 

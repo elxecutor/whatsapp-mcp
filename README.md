@@ -54,8 +54,9 @@ a partial local read showed unarchived state, and the user confirmed the chat
 returned to the main list.
 `prepare_mute_chat` accepts a future UTC Unix
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
-permanent mute is unsupported. One approved mute patch was accepted and its exact
-value echoed locally; WhatsApp UI state, duration and unmute remain unverified.
+permanent mute is unsupported. One approved mute patch was accepted, its exact
+value echoed locally, and the user confirmed the chat was muted. Duration and
+unmute remain unverified.
 
 ## Requirements
 
