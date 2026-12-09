@@ -989,7 +989,12 @@ reads. One live text status was prepared for the exact user-supplied number,
 resolved to one locally observed JID, and approved through the interactive
 CLI. The approved action was executed once and returned `submitted` with
 message ID `3EB0C3644609D3CBDC4365`; a subsequent local status-cache read
-contained that same ID. Recipient-side delivery or visibility was not verified.
+contained that same ID. The user did not see that first attempt in their own
+Updates view. After the user supplied a different explicit audience number, a
+second, separately prepared and trusted-CLI-approved publication returned
+`submitted` with message ID `3EB099BEC5D5545E3C7EDF`; a local cache read found
+that exact ID, and the user confirmed this second status was visible in their
+own Updates → My Status. Recipient-side delivery/visibility remains unknown.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
@@ -1003,14 +1008,14 @@ status-viewer access returns `UNSUPPORTED`. Full regression after this slice:
 typecheck, lint, MCP smoke and `git diff --check` pass. A live cached list
 returned ten statuses and a live exact-ID retrieval succeeded without
 downloading media or returning status text in the verification evidence. The
-live publication outcome is submitted and locally observed; delivery to the
-recipient remains unverified. Reply/delete/viewer tests are not applicable
-without further upstream evidence.
+text publication was submitted, appeared in the local cache and was confirmed
+visible by the user in Updates → My Status. Reply/delete/viewer tests are not
+applicable without further upstream evidence.
 
-Remaining gate: independently confirm recipient-side visibility if a suitable
-test recipient is available; local cache observation does not establish
-delivery. Reply, delete and viewer operations remain unsupported; do not live-test
-them absent new upstream evidence.
+Remaining verification: live image/video status publication and independent
+recipient-side visibility have not been tested. Text publication is live
+verified by the user's own Updates view. Reply, delete and viewer operations
+remain unsupported; do not live-test them absent new upstream evidence.
 
 ---
 
