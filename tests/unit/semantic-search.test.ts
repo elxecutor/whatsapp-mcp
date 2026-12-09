@@ -73,12 +73,61 @@ describe("local semantic search", () => {
 
       repo.tombstoneMessage({ remoteJid: "1@s.whatsapp.net", id: "car" }, "everyone");
       expect(
-        index.getTextHashes("fixture-v1").has(JSON.stringify(["1@s.whatsapp.net", "car", ""])),
+        index
+          .getTextHashes("fixture-v1")
+          .has(JSON.stringify(["1@s.whatsapp.net", "car", "", "message"])),
       ).toBe(false);
       expect(
         (await service.search("automobile", 5)).items.some((hit) => hit.messageId === "car"),
       ).toBe(false);
       expect(backend.calls).toHaveLength(5);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("indexes stored voice transcripts separately and removes them on deletion", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "transcripts");
+      repo.saveMessage(
+        {
+          key: { remoteJid: "voice@s.whatsapp.net", id: "voice-1", fromMe: false },
+          message: { audioMessage: { ptt: true } },
+        },
+        "event",
+      );
+      repo.saveVoiceTranscript({
+        chatId: "voice@s.whatsapp.net",
+        messageId: "voice-1",
+        text: "the weather forecast predicts rain",
+        language: "en",
+        model: "local-fixture",
+      });
+      const backend: EmbeddingBackend = {
+        model: "transcript-fixture-v1",
+        embed: async (texts) =>
+          texts.map((text) =>
+            text.includes("forecast") || text.includes("weather") ? [1, 0] : [0, 1],
+          ),
+      };
+      const index = new SqliteVectorIndex(db, repo.accountId);
+      const search = new SemanticSearch(db, repo.accountId, backend, index);
+      const result = await search.search("weather forecast", 5);
+      expect(result.items[0]).toMatchObject({ messageId: "voice-1", source: "transcript" });
+      expect(result.indexedMessages).toBe(1);
+      repo.saveVoiceTranscript({
+        chatId: "voice@s.whatsapp.net",
+        messageId: "voice-1",
+        text: "weekly meeting schedule",
+        language: "en",
+        model: "local-fixture",
+      });
+      const refreshed = await search.search("weather forecast", 5);
+      expect(refreshed.items[0]?.snippet).toBe("weekly meeting schedule");
+      repo.tombstoneMessage({ remoteJid: "voice@s.whatsapp.net", id: "voice-1" }, "everyone");
+      expect(index.getTextHashes("transcript-fixture-v1").size).toBe(0);
+      expect((await search.search("weather forecast", 5)).items).toEqual([]);
     } finally {
       db.close();
     }

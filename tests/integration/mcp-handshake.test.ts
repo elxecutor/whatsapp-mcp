@@ -29,6 +29,41 @@ function childEnv(dataDir: string): Record<string, string> {
 }
 
 describe("MCP stdio handshake", () => {
+  test("SIGTERM closes an idle server cleanly and releases its database", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-shutdown-"));
+    created.push(dataDir);
+    const env = childEnv(dataDir);
+    env.WHATSAPP_MCP_LOG_LEVEL = "info";
+    const child = Bun.spawn([process.execPath, "run", join(root, "src/index.ts")], {
+      cwd: root,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    try {
+      const reader = child.stderr.getReader();
+      let stderr = "";
+      while (!stderr.includes("server ready")) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error(`server exited before ready: ${stderr}`);
+        stderr += new TextDecoder().decode(chunk.value);
+      }
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+      const database = new Database(join(dataDir, "whatsapp.db"));
+      try {
+        expect(database.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+      } finally {
+        database.close();
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  }, 30_000);
+
   test("initializes, lists the smoke tool and returns health", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-handshake-"));
     created.push(dataDir);

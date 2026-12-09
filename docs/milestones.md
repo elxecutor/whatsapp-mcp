@@ -1062,28 +1062,31 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 - Added a `semantic_search` MCP tool with input validation and an optional
   OpenAI-compatible `/v1/embeddings` HTTP adapter. The endpoint must be numeric
   loopback HTTP (`127.0.0.1` or `::1`), rejects redirects, uses a 15-second
-  timeout and 20 MiB response bound, and sends message text only to that
-  explicitly configured local service. With no endpoint configured, the tool
+  timeout and 20 MiB response bound, and sends eligible message/transcript text
+  only to that explicitly configured local service. With no endpoint configured, the tool
   returns structured `UNSUPPORTED` and points to `search_messages`.
-- Added migration 8 and a replaceable `VectorIndex` interface with a SQLite
-  implementation keyed by account, message/participant, and model. Searches
-  lazily index up to 5,000 eligible local ordinary-text rows in batches of 32;
-  text hashes refresh embeddings after edits, message tombstones delete indexed
-  vectors, and results are cosine-ranked and bounded. `search_messages` is
-  unchanged and remains available with semantic search disabled.
-- MCP integration test invokes the tool and checks the error code and backend
-  state. `bun test tests/integration/mcp-handshake.test.ts` passed (1 test,
-  78 assertions); full suite (including migration, semantic, and configuration
-  cases) passed: 203 passed, 1 skipped, 0 failed.
-  `bun run typecheck`, `bun run lint`, `bun run smoke:mcp`, and
-  `git diff --check` also passed.
+- Added migrations 8–9 and a replaceable `VectorIndex` interface with a SQLite
+  implementation keyed by account, message/participant, source, and model. Migration 9
+  preserves existing message vectors and separates message and transcript
+  sources. Searches lazily index up to 5,000 eligible local ordinary-text and
+  stored voice-transcript rows in batches of 32; text hashes refresh vectors
+  after edits, transcript deletion and message tombstones remove vectors, and
+  results are cosine-ranked and bounded. `search_messages` remains available
+  with semantic search disabled.
+- MCP integration test invokes the tool and checks the disabled-backend
+  response. An idle server process was also SIGTERM-tested; it exited 0 and
+  SQLite reopened with `PRAGMA integrity_check = ok`. Unit tests cover
+  embedding response validation, loopback-only configuration, ranking,
+  ordinary-text and transcript refresh/deletion, and deterministic labeled
+  retrieval. This turn's full suite passed: 207 passed, 1 skipped, 0 failed.
+  Typecheck, lint, MCP smoke, and `git diff --check` also passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
   owner service, or frontend protocol. Documented single-client mode remains
   the current limitation. Existing `tests/unit/lock.test.ts` verifies that a
   second lock owner conflicts while the first holds the lock, release permits
-  acquisition, and malformed locks are not removed; this does not verify
-  concurrent MCP frontend isolation or end-to-end clean shutdown.
+  acquisition, and malformed locks are not removed; concurrent MCP frontend
+  isolation remains unimplemented.
 - Added unit tests for embedding response ordering/malformed data, private
   loopback-only configuration, ranking, edit refresh and tombstone removal.
   A three-query labeled fixture test records recall@1 of 1.0 against a
@@ -1094,17 +1097,20 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 
 - Test against at least one real local embedding model using a reviewed,
   representative labeled query set and record actual retrieval metrics.
-- Add transcript indexing, query filters/pagination, backend identity/version
-  provenance and explicit stale-model cleanup. Current index covers ordinary
-  message text only; vectors for older models remain stored but are not mixed.
-- Test migration upgrade from existing populated databases, large/partial
-  corpora, timeout and cancellation behavior, and local backend clean shutdown.
+- Add query filters/pagination, backend identity/version provenance and explicit
+  stale-model cleanup. Vectors for older model IDs remain stored but are not
+  mixed into results.
+- Test migration upgrade from an existing populated v8 database, large/partial
+  corpora, timeout and cancellation behavior, and shutdown with an active
+  WhatsApp lifecycle/held connection lock. The idle-process test does not cover
+  those connected states.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.
 
-Gate remains open until semantic retrieval is implemented/evaluated and the
-single-client/concurrency limitation has verified clean-shutdown coverage.
+Gate remains open until real-model retrieval evaluation is recorded and
+connected-lifecycle shutdown coverage is verified. Concurrent clients remain
+unsupported; single-client operation is the documented mode.
 
 ---
 

@@ -106,6 +106,7 @@ export interface VectorHit {
   readonly chatId: string;
   readonly messageId: string;
   readonly participantId: string;
+  readonly source: "message" | "transcript";
   readonly score: number;
 }
 
@@ -119,12 +120,18 @@ export interface IndexedVector {
   readonly chatId: string;
   readonly messageId: string;
   readonly participantId: string;
+  readonly source: "message" | "transcript";
   readonly textHash: string;
   readonly vector: readonly number[];
 }
 
-function compositeKey(chatId: string, messageId: string, participantId: string): string {
-  return JSON.stringify([chatId, messageId, participantId]);
+function compositeKey(
+  chatId: string,
+  messageId: string,
+  participantId: string,
+  source: "message" | "transcript",
+): string {
+  return JSON.stringify([chatId, messageId, participantId, source]);
 }
 
 export class SqliteVectorIndex implements VectorIndex {
@@ -136,18 +143,19 @@ export class SqliteVectorIndex implements VectorIndex {
   getTextHashes(model: string): Map<string, string> {
     const rows = this.db
       .query(
-        `SELECT chat_jid,message_id,participant_jid,text_sha256 FROM semantic_vectors
+        `SELECT chat_jid,message_id,participant_jid,source,text_sha256 FROM semantic_vectors
          WHERE account_id=? AND model=?`,
       )
       .all(this.accountId, model) as Array<{
       chat_jid: string;
       message_id: string;
       participant_jid: string;
+      source: "message" | "transcript";
       text_sha256: string;
     }>;
     return new Map(
       rows.map((row) => [
-        compositeKey(row.chat_jid, row.message_id, row.participant_jid),
+        compositeKey(row.chat_jid, row.message_id, row.participant_jid, row.source),
         row.text_sha256,
       ]),
     );
@@ -156,10 +164,10 @@ export class SqliteVectorIndex implements VectorIndex {
   upsert(model: string, rows: readonly IndexedVector[]): void {
     const now = new Date().toISOString();
     const insert = this.db.query(`
-      INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,model,
+      INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,source,model,
         text_sha256,dimensions,vector_json,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(account_id,chat_jid,message_id,participant_jid,model) DO UPDATE SET
+      VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(account_id,chat_jid,message_id,participant_jid,source,model) DO UPDATE SET
         text_sha256=excluded.text_sha256,dimensions=excluded.dimensions,
         vector_json=excluded.vector_json,updated_at=excluded.updated_at
     `);
@@ -181,6 +189,7 @@ export class SqliteVectorIndex implements VectorIndex {
           row.chatId,
           row.messageId,
           row.participantId,
+          row.source,
           model,
           row.textHash,
           row.vector.length,
@@ -195,13 +204,14 @@ export class SqliteVectorIndex implements VectorIndex {
   search(model: string, query: readonly number[], limit: number): VectorHit[] {
     const rows = this.db
       .query(
-        `SELECT chat_jid,message_id,participant_jid,dimensions,vector_json FROM semantic_vectors
+        `SELECT chat_jid,message_id,participant_jid,source,dimensions,vector_json FROM semantic_vectors
          WHERE account_id=? AND model=?`,
       )
       .all(this.accountId, model) as Array<{
       chat_jid: string;
       message_id: string;
       participant_jid: string;
+      source: "message" | "transcript";
       dimensions: number;
       vector_json: string;
     }>;
@@ -238,6 +248,7 @@ export class SqliteVectorIndex implements VectorIndex {
         chatId: row.chat_jid,
         messageId: row.message_id,
         participantId: row.participant_jid,
+        source: row.source,
         score: dot / (queryNorm * norm),
       });
     }
@@ -249,6 +260,7 @@ interface CorpusRow {
   chat_jid: string;
   message_id: string;
   participant_jid: string;
+  source: "message" | "transcript";
   body: string;
 }
 
@@ -272,22 +284,33 @@ export class SemanticSearch {
     }
     const corpus = this.db
       .query(
-        `SELECT f.chat_jid,f.message_id,f.participant_jid,f.body
-         FROM message_fts f
-         JOIN messages m ON m.account_id=f.account_id AND m.chat_jid=f.chat_jid
-           AND m.message_id=f.message_id AND m.participant_jid=f.participant_jid
-         WHERE f.account_id=? AND m.tombstone_scope IS NULL
-           AND length(CAST(f.chat_jid AS BLOB))<=255
-           AND length(CAST(f.message_id AS BLOB))<=255
-           AND length(CAST(f.participant_jid AS BLOB))<=255
-         ORDER BY f.chat_jid,f.message_id,f.participant_jid LIMIT 5001`,
+        `SELECT source_rows.chat_jid,source_rows.message_id,source_rows.participant_jid,
+            source_rows.source,source_rows.body
+         FROM (
+           SELECT f.chat_jid,f.message_id,f.participant_jid,'message' AS source,f.body
+           FROM message_fts f
+           JOIN messages m ON m.account_id=f.account_id AND m.chat_jid=f.chat_jid
+             AND m.message_id=f.message_id AND m.participant_jid=f.participant_jid
+           WHERE f.account_id=? AND m.tombstone_scope IS NULL
+           UNION ALL
+           SELECT t.chat_jid,t.message_id,t.participant_jid,'transcript' AS source,t.transcript AS body
+           FROM voice_transcripts t
+           JOIN messages m ON m.account_id=t.account_id AND m.chat_jid=t.chat_jid
+             AND m.message_id=t.message_id AND m.participant_jid=t.participant_jid
+           WHERE t.account_id=? AND m.tombstone_scope IS NULL
+         ) source_rows
+         WHERE length(CAST(source_rows.chat_jid AS BLOB))<=255
+           AND length(CAST(source_rows.message_id AS BLOB))<=255
+           AND length(CAST(source_rows.participant_jid AS BLOB))<=255
+         ORDER BY source_rows.chat_jid,source_rows.message_id,source_rows.participant_jid,
+           source_rows.source LIMIT 5001`,
       )
-      .all(this.accountId) as CorpusRow[];
+      .all(this.accountId, this.accountId) as CorpusRow[];
     const bounded = corpus.slice(0, 5000);
     const priorHashes = this.index.getTextHashes(this.backend.model);
     const missing: Array<{ row: CorpusRow; textHash: string }> = [];
     for (const row of bounded) {
-      const key = compositeKey(row.chat_jid, row.message_id, row.participant_jid);
+      const key = compositeKey(row.chat_jid, row.message_id, row.participant_jid, row.source);
       const textHash = createHash("sha256").update(row.body).digest("hex");
       if (priorHashes.get(key) !== textHash) missing.push({ row, textHash });
     }
@@ -310,6 +333,7 @@ export class SemanticSearch {
             chatId: entry.row.chat_jid,
             messageId: entry.row.message_id,
             participantId: entry.row.participant_jid,
+            source: entry.row.source,
             textHash: entry.textHash,
             vector,
           };
@@ -325,7 +349,8 @@ export class SemanticSearch {
         (candidate) =>
           candidate.chat_jid === hit.chatId &&
           candidate.message_id === hit.messageId &&
-          candidate.participant_jid === hit.participantId,
+          candidate.participant_jid === hit.participantId &&
+          candidate.source === hit.source,
       );
       return row ? [{ ...hit, snippet: row.body.slice(0, 512) }] : [];
     });

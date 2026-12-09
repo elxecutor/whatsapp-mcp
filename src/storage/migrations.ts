@@ -554,6 +554,48 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    version: 9,
+    name: "semantic_transcript_source",
+    sql: `
+      DROP TRIGGER semantic_vectors_message_tombstone;
+      DROP INDEX semantic_vectors_account_model;
+      ALTER TABLE semantic_vectors RENAME TO semantic_vectors_v8;
+      CREATE TABLE semantic_vectors (
+        account_id TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL CHECK(source IN ('message','transcript')),
+        model TEXT NOT NULL CHECK(length(CAST(model AS BLOB))<=128),
+        text_sha256 TEXT NOT NULL CHECK(length(text_sha256)=64),
+        dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 1 AND 65536),
+        vector_json TEXT NOT NULL CHECK(length(CAST(vector_json AS BLOB))<=2097152),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,chat_jid,message_id,participant_jid,source,model),
+        FOREIGN KEY(account_id,chat_jid,message_id,participant_jid)
+          REFERENCES messages(account_id,chat_jid,message_id,participant_jid) ON DELETE CASCADE
+      );
+      INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,source,model,
+        text_sha256,dimensions,vector_json,updated_at)
+      SELECT account_id,chat_jid,message_id,participant_jid,'message',model,
+        text_sha256,dimensions,vector_json,updated_at FROM semantic_vectors_v8;
+      DROP TABLE semantic_vectors_v8;
+      CREATE INDEX semantic_vectors_account_model ON semantic_vectors(account_id,model);
+      CREATE TRIGGER semantic_vectors_message_tombstone AFTER UPDATE OF tombstone_scope ON messages
+        WHEN NEW.tombstone_scope IS NOT NULL BEGIN
+        DELETE FROM semantic_vectors
+        WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+      CREATE TRIGGER semantic_vectors_transcript_delete AFTER DELETE ON voice_transcripts BEGIN
+        DELETE FROM semantic_vectors
+        WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid
+          AND source='transcript';
+      END;
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */
