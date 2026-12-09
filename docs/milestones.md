@@ -939,7 +939,7 @@ and protocol-level delivery acknowledgment was not observed.
 
 ---
 
-## Milestone 7 — P1: status management — **in progress**
+## Milestone 7 — P1: status management — **verified (2026-12-09; known limitation)**
 
 Dependencies: Milestones 1–2.
 
@@ -1037,11 +1037,19 @@ visibility confirmed by the user. The sender-side “My Status” discrepancy
 remains unresolved. Reply/delete/viewer tests are not applicable without further
 upstream evidence.
 
-Remaining gate: investigate the sender account's own “My Status” discrepancy;
-the current interface has no independent sender-feed readback. Use source
-evidence or non-mutating diagnostics first; do not republish without a new
-explicit approval. Reply, delete and viewer operations remain unsupported; do
-not live-test them absent new upstream evidence.
+Known limitation: the sender's own “My Status” view did not show the text
+status, although the explicitly approved recipient saw the text, image, and
+video statuses from the test account. The pinned API does not document a
+sender-feed synchronization guarantee, and no supported remedy was found.
+Do not alter audience semantics or republish to troubleshoot without fresh
+approval. Reply, delete and viewer operations remain explicitly unsupported.
+
+Milestone 7 acceptance is verified for implemented/supported operations:
+cached list/get behavior has offline and live-cache evidence; text, image, and
+video status publication each passed separately approved recipient-visible
+tests; unsupported reply/delete/viewer operations return `UNSUPPORTED`. The
+sender-side UI discrepancy and partial status-history coverage remain documented
+limitations, not claims of verified behavior.
 
 ---
 

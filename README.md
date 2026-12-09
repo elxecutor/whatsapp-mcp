@@ -32,13 +32,14 @@ SQLite FTS5.
 > explicitly enabled through Hex CLI in this project's OpenCode configuration;
 > the installed model is Parakeet, not Whisper. Summary/translation are
 > client-assisted disclosure tools only (they do not invoke a model). Milestone
-> 7 is in progress: cached, unexpired status listing/retrieval and text/image/
-> video status preparation are available. Publication requires an explicit
+> 7 is verified for implemented operations: cached, unexpired status
+> listing/retrieval and text/image/video status publication. Publication requires
+> an explicit
 > audience JID list and trusted single-use CLI approval. The user confirmed that
 > the recipient saw approved text, image, and video statuses from the test
 > account. The sender's own My Status did not show the text status; cause is
-> unverified.
-> Reply/delete/viewer capabilities remain unsupported.
+> unknown and documented as a limitation. Reply/delete/viewer capabilities
+> remain unsupported.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 

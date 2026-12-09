@@ -15,15 +15,15 @@ This fits the observed report in this repository: the recipient saw the status, 
 
 ## Image/video status support assessment
 
-The pinned API/source has a shared relay path for media and statuses: `AnyMediaMessageContent` includes `image` and `video` uploads; `messages-send.ts` derives `mediaType` from the message, enters the shared group/status relay branch, adds `statusJidList` when the destination is `status@broadcast`, and `sendMessage` passes that list to the relay. Static source evidence therefore supports preparing image/video statuses with an explicit audience. It does **not** establish WhatsApp server acceptance for every image/video format, duration, or size. In this project only the text status has been live-tested; image and video publication remain unverified and must not be claimed live-supported.
+The pinned API/source has a shared relay path for media and statuses: `AnyMediaMessageContent` includes `image` and `video` uploads; `messages-send.ts` derives `mediaType` from the message, enters the shared group/status relay branch, adds `statusJidList` when the destination is `status@broadcast`, and `sendMessage` passes that list to the relay. Static source evidence supports preparing image/video statuses with an explicit audience, but does **not** establish WhatsApp server acceptance for every image/video format, duration, or size. Separately approved live tests in this project were recipient-visible for one signature-checked JPEG and one H.264 MP4; see `docs/milestones.md`.
 
-The project restricts image status inputs to signature-checked JPEG/PNG and video to signature-checked MP4, at no more than 10 MiB, but does not currently decode video to verify codec, duration, or playback suitability. A successful text-status test is not evidence for media status delivery.
+The project restricts image status inputs to signature-checked JPEG/PNG and video to signature-checked MP4, at no more than 10 MiB, but does not currently decode video to verify codec, duration, or playback suitability. In the separately approved live tests recorded in `docs/milestones.md`, the recipient confirmed seeing the specific 343-byte JPEG and 1-second H.264 MP4 from this test account. This validates those sample payloads only; it does not establish broad format, size, or duration compatibility.
 
 ## Hypotheses and limits
 
 It is plausible that relay acceptance, delivery to the explicit audience, and synchronization into the sender's Updates UI are distinct behaviors. The cited Baileys code does not confirm this as WhatsApp's protocol contract, however. Possible causes such as server echo/sync behavior, client UI refresh, audience/account state, or a Baileys implementation gap are **hypotheses only**. No one is selected as the explanation.
 
-No live sends, status reads, or other WhatsApp mutations were performed for this investigation. No authoritative official WhatsApp documentation or Baileys first-party issue/discussion explaining this sender-visibility symptom was located. Therefore the precise cause and any supported remedy remain **unknown**.
+This source-only investigation performed no live WhatsApp calls. No authoritative official WhatsApp documentation or Baileys first-party issue/discussion explaining this sender-visibility symptom was located. Therefore the precise cause and any supported remedy remain **unknown**.
 
 ## Primary-source references
 
