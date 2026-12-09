@@ -13,6 +13,12 @@ This fits the observed report in this repository: the recipient saw the status, 
 - `packages/baileys/src/Socket/messages-recv.ts` routes incoming `CB:status` stanzas to the ordinary message handler (2286–2291). This establishes an inbound status-processing path; it does not establish that outbound statuses are delivered back to the sender through it.
 - The project's `docs/milestones.md` records the user-reported recipient visibility and absence from the sender's My Status view (lines 988–996); it explicitly leaves sender-side synchronization unresolved.
 
+## Image/video status support assessment
+
+The pinned API/source has a shared relay path for media and statuses: `AnyMediaMessageContent` includes `image` and `video` uploads; `messages-send.ts` derives `mediaType` from the message, enters the shared group/status relay branch, adds `statusJidList` when the destination is `status@broadcast`, and `sendMessage` passes that list to the relay. Static source evidence therefore supports preparing image/video statuses with an explicit audience. It does **not** establish WhatsApp server acceptance for every image/video format, duration, or size. In this project only the text status has been live-tested; image and video publication remain unverified and must not be claimed live-supported.
+
+The project restricts image status inputs to signature-checked JPEG/PNG and video to signature-checked MP4, at no more than 10 MiB, but does not currently decode video to verify codec, duration, or playback suitability. A successful text-status test is not evidence for media status delivery.
+
 ## Hypotheses and limits
 
 It is plausible that relay acceptance, delivery to the explicit audience, and synchronization into the sender's Updates UI are distinct behaviors. The cited Baileys code does not confirm this as WhatsApp's protocol contract, however. Possible causes such as server echo/sync behavior, client UI refresh, audience/account state, or a Baileys implementation gap are **hypotheses only**. No one is selected as the explanation.
@@ -22,5 +28,5 @@ No live sends, status reads, or other WhatsApp mutations were performed for this
 ## Primary-source references
 
 - Baileys `v7.1.1` source, [`messages-send.ts`](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L734-L749), [audience device resolution](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L937-L942), [send option relay](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L1895-L1903).
-- Baileys `v7.1.1` [`Message.ts` types](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Types/Message.ts#L338-L356).
+- Baileys `v7.1.1` [`Message.ts` types](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Types/Message.ts#L141-L168) define image/video media content; [`MiscMessageGenerationOptions`](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Types/Message.ts#L338-L356) declares `statusJidList`.
 - Baileys `v7.1.1` [`messages-recv.ts`](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-recv.ts#L2286-L2291).

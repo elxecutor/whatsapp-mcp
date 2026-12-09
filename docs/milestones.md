@@ -1001,6 +1001,15 @@ pinned `messages-send.js` calls `emitOwnMessage(fullMsg)` after
 cache is not independent evidence of server delivery; the recipient's
 user-confirmed view is the live delivery evidence for this test.
 
+Media assessment (static only): Baileys 7.1.1's `AnyMediaMessageContent`
+includes image/video uploads, and its common relay derives media type before
+entering the shared group/status branch, where explicit `statusJidList` is
+resolved (see [docs/status-sender-visibility.md](status-sender-visibility.md)).
+This is evidence that image/video can use the same API path, not evidence of
+live server acceptance or recipient rendering. Only text status has been
+live-tested. Live image/video publication was not attempted; the local
+JPEG/PNG/MP4 and 10 MiB checks do not verify video codec or duration.
+
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
 `tests/unit/status-mutations.test.ts` covers exact explicit audience binding,
