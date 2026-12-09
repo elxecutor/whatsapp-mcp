@@ -50,7 +50,8 @@ requires an explicitly selected, timestamped local message reference; partial
 sync means it is not guaranteed to be the latest WhatsApp message. One approved
 archive patch was accepted; a partial local chat read showed archived state and
 the user confirmed it in WhatsApp. A separate unarchive patch was accepted and
-a partial local read showed unarchived state; user confirmation is pending.
+a partial local read showed unarchived state, and the user confirmed the chat
+returned to the main list.
 `prepare_mute_chat` accepts a future UTC Unix
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
 permanent mute is unsupported. Mute/unmute are offline-tested only.
