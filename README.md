@@ -58,7 +58,9 @@ epoch millisecond end time (at most 366 days away), or explicit `null` to unmute
 permanent mute is unsupported. One approved mute patch was accepted, its exact
 value echoed locally, and the user confirmed the chat was muted. A separate
 unmute patch was accepted, the local mute-end field read null, and the user
-confirmed the chat was unmuted. The timed mute's expiry remains unverified.
+confirmed the chat was unmuted. In a later timed test, the user confirmed the
+chat was muted before the requested end and unmuted afterward without an MCP
+unmute request; the exact expiration instant was not measured.
 
 Milestone 4 is verified for the implemented scope: `search_messages` performs local FTS5 literal-phrase
 search over bounded, direct text messages. Results include ranking, snippets and

@@ -422,7 +422,8 @@ No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
 read no longer included the participant. The user confirmed removal in WhatsApp.
-The timed mute's exact expiry remains unverified.
+The timed mute was user-confirmed muted before the requested end and unmuted
+afterwards, without an MCP unmute request.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
@@ -476,6 +477,10 @@ A later separately approved short timed mute was submitted once and accepted;
 the user later saw the chat unmuted after the requested end time, but did not
 check whether it was muted during that interval. The result is inconclusive:
 automatic expiry was not verified. No unmute was submitted for that request.
+A subsequent separately approved timed mute was submitted once; the user
+confirmed the chat was muted before the end time and unmuted when checked after
+the end time. No MCP unmute was sent between those observations. The exact
+instant of expiration was not measured.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
