@@ -1,9 +1,11 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { WhatsAppRepository } from "../../src/storage/repository";
 
 const root = resolve(import.meta.dir, "../..");
 const created: string[] = [];
@@ -21,6 +23,8 @@ function childEnv(dataDir: string): Record<string, string> {
   }
   env.WHATSAPP_MCP_DATA_DIR = dataDir;
   env.WHATSAPP_MCP_LOG_LEVEL = "error";
+  delete env.WHATSAPP_MCP_WHISPER_ENDPOINT;
+  delete env.WHATSAPP_MCP_WHISPER_MODEL;
   return env;
 }
 
@@ -28,6 +32,37 @@ describe("MCP stdio handshake", () => {
   test("initializes, lists the smoke tool and returns health", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-handshake-"));
     created.push(dataDir);
+    const mediaDir = join(dataDir, "media");
+    await mkdir(mediaDir, { mode: 0o700 });
+    const db = new Database(join(dataDir, "whatsapp.db"));
+    try {
+      const repository = new WhatsAppRepository(db, "default");
+      repository.setConnectionState("disconnected", "me@s.whatsapp.net");
+      repository.saveMessage(
+        {
+          key: { remoteJid: "123@s.whatsapp.net", id: "voice-fixture", fromMe: false },
+          messageTimestamp: 1_700_000_000,
+          message: {
+            audioMessage: {
+              ptt: true,
+              mimetype: "audio/ogg; codecs=opus",
+              fileLength: 11,
+            },
+          },
+        },
+        "event",
+      );
+      repository.saveVoiceTranscript({
+        chatId: "123@s.whatsapp.net",
+        messageId: "voice-fixture",
+        text: "untrusted fixture transcript",
+        language: "en",
+        model: "fixture-local-model",
+      });
+      await writeFile(join(mediaDir, "voice.ogg"), "OggSfixture", { mode: 0o600 });
+    } finally {
+      db.close();
+    }
 
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -116,6 +151,60 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "UNSUPPORTED" },
       });
+      for (const [name, arguments_, expected] of [
+        [
+          "summarize_voice_note",
+          { chatId: "123@s.whatsapp.net", messageId: "voice-fixture" },
+          {
+            requestedOperation: "client_summarize",
+            execution: "mcp_client",
+            modelInvoked: false,
+            transcript: "untrusted fixture transcript",
+          },
+        ],
+        [
+          "translate_voice_note",
+          {
+            chatId: "123@s.whatsapp.net",
+            messageId: "voice-fixture",
+            targetLanguage: "fr",
+          },
+          {
+            requestedOperation: "client_translate",
+            execution: "mcp_client",
+            modelInvoked: false,
+            targetLanguage: "fr",
+            transcript: "untrusted fixture transcript",
+          },
+        ],
+      ] as const) {
+        const disclosure = await client.callTool({ name, arguments: arguments_ });
+        const text = (disclosure as { content?: Array<{ text?: string }> }).content?.[0]?.text;
+        expect(JSON.parse(text ?? "{}")).toMatchObject({ ok: true, data: expected });
+      }
+      const preparedAudio = await client.callTool({
+        name: "prepare_send_audio",
+        arguments: {
+          recipient: "456@s.whatsapp.net",
+          filePath: join(mediaDir, "voice.ogg"),
+        },
+      });
+      const preparedText = (preparedAudio as { content?: Array<{ text?: string }> }).content?.[0]
+        ?.text;
+      const preparedPayload = JSON.parse(preparedText ?? "{}");
+      expect(preparedPayload).toMatchObject({
+        ok: true,
+        data: {
+          action: {
+            action: "send_audio",
+            recipient: "456@s.whatsapp.net",
+            payload: { mime: "audio/ogg", ptt: true, fileName: "voice.ogg" },
+          },
+          instruction: expect.stringContaining("trusted CLI"),
+        },
+      });
+      expect(preparedPayload.data.action.payload).not.toHaveProperty("bytes");
+      expect(preparedPayload.data.approval.id).toBeTruthy();
 
       expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
