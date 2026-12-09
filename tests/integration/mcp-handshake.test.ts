@@ -106,11 +106,15 @@ describe("MCP stdio handshake", () => {
         "list_media",
         "get_media_metadata",
         "extract_document_text",
+        "list_voice_notes",
       ]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,
         );
       }
+      expect(
+        listed.tools.find((tool) => tool.name === "download_voice_note")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
       expect(
         listed.tools.find((tool) => tool.name === "download_media")?.annotations,
       ).toMatchObject({

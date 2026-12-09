@@ -13,6 +13,7 @@ import { registerMediaReads } from "../modules/media/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import { registerMessageSearch } from "../modules/search/tools";
+import { registerVoiceNoteTools } from "../modules/voice/tools";
 import type { WhatsAppRepository } from "../storage/repository";
 import { SERVER_NAME, SERVER_VERSION } from "../version";
 import type { WhatsAppLifecycle } from "../whatsapp/lifecycle";
@@ -85,6 +86,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.config.mediaDir,
       mediaMutations,
     );
+    registerVoiceNoteTools(server, deps.repository, deps.config.maxPageSize, deps.config.mediaDir);
   }
 
   return server;

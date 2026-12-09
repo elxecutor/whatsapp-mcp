@@ -781,12 +781,51 @@ Current offline regression: `bun run typecheck`, `bun run lint`,
 
 ---
 
-## Milestone 6 — P1: voice notes — **not started**
+## Milestone 6 — P1: voice notes — **in progress**
 
-Dependencies: Milestones 1–2, 5.
+Dependencies: Milestones 1–2 and 5 (**verified**).
+
+### Plan
+
+1. Implement account-scoped PTT-only listing and safe original download.
+2. Add bounded FFmpeg conversion and an explicitly local, configurable
+   Whisper-compatible transcription backend; cover fixture, conversion,
+   timeout and missing-backend behavior.
+3. Store transcript with language/model version and message identity; index it
+   safely and expose transcription with coverage/provenance.
+4. Add client/local-backend disclosure for summarize/translate and CLI-approved
+   `prepare_send_audio`.
+5. Run authorized live receive/download, transcription where a local backend is
+   configured, and approved voice-note send tests. Never retry ambiguous sends.
+
+### Current progress (2026-12-09)
+
+Implemented `list_voice_notes` and `download_voice_note`. Listing filters
+already-indexed messages to exact `audioMessage.ptt === true`, excludes
+ordinary audio, uses account/chat-bound stable pagination, and returns bounded
+metadata only. Download rechecks that exact PTT flag, then delegates to the
+Milestone 5 downloader (10 MiB limit, 30-second timeout, digest/MAC/signature
+checks, private output and partial-file cleanup). Both tools are registered
+with explicit MCP annotations; downloads are marked as local writes and
+WhatsApp-server access.
+
+Offline tests cover PTT-only filtering, account isolation, pagination/cursor
+binding, PTT-only download, and the existing content checks. MCP handshake
+checks the list/download tool annotations. The pinned Baileys 7.1.1 type
+declares `audioMessage.ptt?: boolean`. Environment probe: FFmpeg 9.1 and
+ffprobe are installed; the private Ogg fixture probes as mono Opus, 48 kHz,
+1.0065 seconds. Neither `whisper` nor `whisper-cli` is installed. No live voice
+note was downloaded or sent in this slice; transcription, transcript storage,
+summary/translation and audio sending remain not implemented.
+
+Regression evidence after this slice: `bun run typecheck`, `bun run lint`,
+`bun test` (177 passed, 1,018 assertions across 39 files),
+`bun run smoke:mcp` (handshake includes `list_voice_notes` and
+`download_voice_note`), and `git diff --check` pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
-tests; approved live audio/voice-note round trip where supported.
+tests; approved live audio/voice-note round trip where supported. No gate
+criterion is complete based on mocks alone.
 
 ---
 
