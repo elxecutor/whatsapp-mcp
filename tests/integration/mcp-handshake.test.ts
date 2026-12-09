@@ -105,6 +105,7 @@ describe("MCP stdio handshake", () => {
         "search_conversations",
         "list_media",
         "get_media_metadata",
+        "extract_document_text",
       ]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,

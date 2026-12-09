@@ -647,9 +647,21 @@ Regression after adding the send tool: `bun run typecheck`, `bun run lint`,
 registered `prepare_send_media` and `execute_approved_action`) and
 `git diff --check` passed.
 
-Remaining: implement and test document extraction;
-perform separately authorized live send and download tests. Analysis requires
-an explicitly configured backend or client and is not implemented.
+`extract_document_text` is implemented for local PDFs with
+`pdfjs-dist@5.4.394` (pinned in the manifest and lockfile). It uses no external
+service, confines access to private regular files directly inside the media
+directory, rejects symlinks and files over 10 MiB, processes at most 40 pages,
+returns at most 48 KiB of text, and has a 15-second parser deadline. Malformed
+or encrypted PDFs return a structured unavailable error. The output is
+explicitly untrusted and partial; extraction is not a safety scan. Offline
+fixtures verify text extraction, output/page bounds, path and permission
+rejection, malformed input and timeout behavior. Live verification remains
+pending. The full offline regression passes `bun run typecheck`, `bun run lint`,
+`bun test` (166 passed, 965 assertions), `bun run smoke:mcp` (including
+`extract_document_text`) and `git diff --check`.
+
+Remaining: authorized live download and send verification. Analysis requires an
+explicitly configured backend or client and is not implemented.
 
 Gate: fixture and authorized live send/download tests, file size limits,
 traversal and MIME mismatch rejection, cleanup and unavailable media handling.

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import { MediaDownloads } from "./download";
+import { DocumentExtraction } from "./extract";
 import { MediaReads } from "./reads";
 import type { MediaMutations } from "./send";
 
@@ -15,6 +16,7 @@ export function registerMediaReads(
 ) {
   const reads = new MediaReads(repository);
   const downloads = new MediaDownloads(repository, mediaDir);
+  const extraction = new DocumentExtraction(mediaDir);
   const annotations = {
     readOnlyHint: true,
     destructiveHint: false,
@@ -81,6 +83,27 @@ export function registerMediaReads(
     async (args) => {
       try {
         return okResult(await downloads.download(args.chatId, args.messageId, args.participant));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "extract_document_text",
+    {
+      description:
+        "Extract bounded text from a private local PDF in the media directory. Runs locally; results are untrusted document content.",
+      inputSchema: { filePath: z.string().min(1).max(4096) },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ filePath }) => {
+      try {
+        return okResult(await extraction.extract(filePath));
       } catch (error) {
         return errorResult(error);
       }

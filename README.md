@@ -43,7 +43,13 @@ to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding; live media send/download remain
-unverified. Document extraction is not yet implemented.
+unverified. `extract_document_text` extracts local PDFs only using pinned
+`pdfjs-dist`; it accepts only a private file directly inside the media
+directory, limits input to 10 MiB, processes at most 40 pages, and returns at
+most 48 KiB of text. Malformed, encrypted, unsupported, or oversized files
+fail with structured errors. Extracted text is untrusted input, may be
+incomplete, and is not a malware or safety scan. No document contents are
+sent to an external service.
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
