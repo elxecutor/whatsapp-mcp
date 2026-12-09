@@ -73,7 +73,9 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.lifecycle ?? {
         canPublishStatus: () => false,
         publishTextStatus: async () => undefined,
+        publishMediaStatus: async () => undefined,
       },
+      { mediaInspector: mediaMutations },
     );
     registerMessagingMutations(
       server,

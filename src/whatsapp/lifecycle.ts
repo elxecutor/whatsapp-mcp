@@ -470,6 +470,27 @@ export class WhatsAppLifecycle {
     return sent?.key.id ?? undefined;
   }
 
+  /** Publishes validated image/video bytes to the explicitly supplied audience only. */
+  async publishMediaStatus(
+    type: "image" | "video",
+    bytes: Buffer,
+    mime: string,
+    caption: string,
+    audienceJids: string[],
+  ): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const content: AnyMessageContent =
+      type === "image"
+        ? { image: bytes, mimetype: mime, ...(caption ? { caption } : {}) }
+        : { video: bytes, mimetype: mime, ...(caption ? { caption } : {}) };
+    const sent = await this.#socket.sendMessage("status@broadcast", content, {
+      statusJidList: audienceJids,
+    });
+    return sent?.key.id ?? undefined;
+  }
+
   /** Quote only the approved message snapshot; never fetch a link preview. */
   async sendReply(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined> {
     if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {

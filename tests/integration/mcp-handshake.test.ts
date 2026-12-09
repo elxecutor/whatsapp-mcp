@@ -139,7 +139,7 @@ describe("MCP stdio handshake", () => {
       const preparedStatus = await client.callTool({
         name: "prepare_publish_status",
         arguments: {
-          text: "offline approval fixture",
+          content: { type: "text", text: "offline approval fixture" },
           audienceJids: ["123@s.whatsapp.net"],
         },
       });

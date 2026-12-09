@@ -494,6 +494,20 @@ describe("WhatsAppLifecycle", () => {
           options: { statusJidList: audience },
         },
       ]);
+      const image = Buffer.from("validated-image");
+      await lifecycle.publishMediaStatus("image", image, "image/png", "caption", audience);
+      expect(socket.sent[1]).toEqual({
+        jid: "status@broadcast",
+        content: { image, mimetype: "image/png", caption: "caption" },
+        options: { statusJidList: audience },
+      });
+      const video = Buffer.from("validated-video");
+      await lifecycle.publishMediaStatus("video", video, "video/mp4", "", audience);
+      expect(socket.sent[2]).toEqual({
+        jid: "status@broadcast",
+        content: { video, mimetype: "video/mp4" },
+        options: { statusJidList: audience },
+      });
       expect(lifecycle.canPublishStatus()).toBe(true);
     } finally {
       await lifecycle.stop();

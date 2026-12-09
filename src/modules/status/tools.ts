@@ -67,9 +67,21 @@ export function registerStatusTools(
     "prepare_publish_status",
     {
       description:
-        "Prepare a text status for one or more explicitly supplied direct JIDs. Statuses are visible externally; no default or inferred audience is used. Preparation does not publish; a short-lived trusted CLI approval is required.",
+        "Prepare a text, JPEG/PNG image or MP4 video status for explicitly supplied direct JIDs. Statuses are visible externally; no default or inferred audience is used. Preparation does not publish; trusted CLI approval is required.",
       inputSchema: {
-        text: z.string().min(1).max(4096),
+        content: z.discriminatedUnion("type", [
+          z.strictObject({ type: z.literal("text"), text: z.string().min(1).max(4096) }),
+          z.strictObject({
+            type: z.literal("image"),
+            filePath: z.string().min(1).max(4096),
+            caption: z.string().max(4096).default(""),
+          }),
+          z.strictObject({
+            type: z.literal("video"),
+            filePath: z.string().min(1).max(4096),
+            caption: z.string().max(4096).default(""),
+          }),
+        ]),
         audienceJids: z
           .array(
             z
@@ -90,7 +102,17 @@ export function registerStatusTools(
     },
     async (args) => {
       try {
-        return okResult(mutations.preparePublish(args.text, args.audienceJids));
+        if (args.content.type === "text") {
+          return okResult(mutations.preparePublish(args.content.text, args.audienceJids));
+        }
+        return okResult(
+          await mutations.preparePublishMedia(
+            args.content.type,
+            args.content.filePath,
+            args.content.caption,
+            args.audienceJids,
+          ),
+        );
       } catch (error) {
         return errorResult(error);
       }

@@ -163,6 +163,11 @@ export class MediaMutations {
     }
   }
 
+  /** Reuses the same private-directory, signature and digest checks for other approved actions. */
+  inspectLocalFile(pathInput: string) {
+    return this.readConfined(pathInput);
+  }
+
   async prepare(recipient: string, filePath: string, caption = "") {
     if (
       !recipientPattern.test(recipient) ||
