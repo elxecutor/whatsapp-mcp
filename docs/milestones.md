@@ -614,11 +614,11 @@ disappearing, wrapped and oversized data may be excluded. Coverage is partial.
 Offline unit and MCP integration tests exercise pagination, account isolation,
 excluded messages, bounded output, secret withholding and invalid references.
 Live coverage is partial: approved PNG, PDF, MP4 and Ogg test sends were
-submitted upstream with message IDs. The user confirmed the PDF appeared; the
-synced records for both rounds of PNG/MP4/Ogg sends report `PENDING`. One user-sent
-incoming JPEG and one incoming PDF were downloaded and locally verified. No
-incoming PNG, MP4 or Ogg is currently indexed; live JPEG sending and larger-file
-transfers also remain untested.
+submitted upstream with message IDs. The user confirmed PNG, MP4 and PDF
+appeared, but Ogg did not. The synced records for both rounds of PNG/MP4/Ogg
+sends report `PENDING`. One user-sent incoming JPEG and one incoming PDF were
+downloaded and locally verified. No incoming PNG, MP4 or Ogg is currently
+indexed; live JPEG sending and larger-file transfers also remain untested.
 
 `download_media` downloads supported originals to opaque names in a private
 local directory. The 10 MiB and 30-second bounds apply to full downloads;
@@ -645,11 +645,12 @@ MP4, PDF and Ogg audio. Dispatch failure is ambiguous and cannot be retried
 with the consumed approval. Offline tests cover path confinement, symlinks,
 permissions, oversize/mismatched content, exact action binding, changed files,
 replay prevention and ambiguous dispatch. Approved PNG, PDF, MP4 and Ogg sends
-have been performed. The user confirmed the PDF appeared, although its synced
-status remained `PENDING`. Following the user's explicit retry request, fresh
-single-use approvals were obtained and PNG/MP4/Ogg were each sent once more;
-the outgoing records from both rounds remain `PENDING`. Because originals
-could still arrive, duplicates are possible. No further retries were made.
+have been performed. The user confirmed PNG, MP4 and PDF appeared but not Ogg,
+although their synced statuses remain `PENDING`. Following the user's explicit
+retry request, fresh single-use approvals were obtained and PNG/MP4/Ogg were
+each sent once more; records from both rounds remain `PENDING`. Because
+originals could still arrive, duplicates are possible. No further retries were
+made.
 Regression after adding the send tool: `bun run typecheck`, `bun run lint`,
 `bun test` (162 passed, 950 assertions), `bun run smoke:mcp` (handshake
 registered `prepare_send_media` and `execute_approved_action`) and
@@ -726,16 +727,16 @@ an offline regression test covers this live representation.
 
 ### Milestone 5 gate assessment
 
-| Acceptance criterion                                | Evidence/status                                                                                                                                                            |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text and DOCX fixtures. Latest recorded run: 173 tests, 1,002 assertions.                                            |
-| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                                        |
-| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                                      |
-| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                                        |
-| Authorized live download                            | Partial: incoming JPEG and PDF originals downloaded, signature/size/private mode verified, then removed. No incoming PNG, MP4 or Ogg sample is available locally yet.      |
-| Authorized live send                                | Partial: CLI-approved PNG/PDF/MP4/Ogg sends returned `submitted`; PNG/MP4/Ogg each sent twice and remain `PENDING`. PDF appearance was user-confirmed; JPEG send untested. |
-| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation.                       |
-| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                                       |
+| Acceptance criterion                                | Evidence/status                                                                                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text and DOCX fixtures. Latest recorded run: 173 tests, 1,002 assertions.                                              |
+| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                                          |
+| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                                        |
+| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                                          |
+| Authorized live download                            | Partial: incoming JPEG and PDF originals downloaded, signature/size/private mode verified, then removed. No incoming PNG, MP4 or Ogg sample is available locally yet.        |
+| Authorized live send                                | Partial: CLI-approved PNG/PDF/MP4/Ogg sends returned `submitted`; user confirmed PNG/MP4/PDF appeared but Ogg did not. Synced statuses remain `PENDING`; JPEG send untested. |
+| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation.                         |
+| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                                         |
 
 **Gate status: incomplete; milestone remains in progress.** Offline acceptance
 criteria are evidenced, but live media verification is limited to JPEG/PDF

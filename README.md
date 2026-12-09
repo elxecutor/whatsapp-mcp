@@ -24,10 +24,10 @@ SQLite FTS5.
 > submitted and the user confirmed deletion in the recipient's chat;
 > CLI-approved test sends for PNG, PDF, MP4 and Ogg and two incoming-media
 > downloads (JPEG and PDF) were exercised against the dedicated test group. The
-> user confirmed the PDF appeared. At the user's explicit request, PNG/MP4/Ogg
-> sends were each submitted once more; both rounds remain `PENDING` in local
-> sync. Both downloaded test copies were verified and removed. Voice notes and
-> status are not implemented.
+> user confirmed PNG, MP4 and PDF appeared, but Ogg did not. Each PNG/MP4/Ogg
+> send was submitted twice after an explicit retry request; local status remains
+> `PENDING`. Both downloaded test copies were verified and removed. Voice notes
+> and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -52,11 +52,10 @@ rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
 MP4 and Ogg test sends were submitted; at your explicit request, PNG/MP4/Ogg
-were each submitted one additional time. The user confirmed the PDF appeared;
-the synced records for the PNG/MP4/Ogg sends report `PENDING`, which neither
-proves delivery nor proves non-delivery. Live downloads cover JPEG and PDF; no
-incoming PNG, MP4 or Ogg sample is currently indexed. JPEG sending also remains
-untested live.
+were each submitted one additional time. The user confirmed PNG, MP4 and PDF
+appeared, but Ogg did not. Synced records remain `PENDING`, which neither proves
+delivery nor non-delivery. Live downloads cover JPEG and PDF; no incoming PNG,
+MP4 or Ogg sample is currently indexed. JPEG sending also remains untested live.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
