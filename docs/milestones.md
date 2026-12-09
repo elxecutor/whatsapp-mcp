@@ -902,11 +902,16 @@ transcript persistence and disclosure. Live receive/list, media download, real
 local recognition, MCP execution and stored-transcript retrieval have all
 passed.
 
-For the remaining live-send gate, `prepare_send_audio` is prepared for the
-known spoken-phrase fixture to the same test group. It is a PTT Ogg action,
-19,466 bytes, single-use and CLI-approved; preparation did not send anything.
-The action is pending the user's trusted local CLI approval and expires at
-2026-12-09T19:34:10.166Z. No live audio has been sent yet.
+The live-send action was approved through the trusted CLI
+(`action_approval_audit`: `prepared`, `approved`, `consumed`, `submitted`) and
+executed once. `execute_approved_action` returned `status=submitted` and message
+ID `3EB0AC982D6789FB35B3C5`; the sent source fixture was removed afterwards.
+`list_voice_notes` now shows that exact message in the test group as `fromMe=true`,
+`ptt=true` (19,466 bytes, 2026-12-09 19:35:51 UTC). `get_message` confirms the
+outgoing Ogg/PTT metadata and status `PENDING`. This verifies trusted approval,
+single-use dispatch and local outgoing indexing; delivery/receipt is not yet
+verified. Baileys reports delivery as unknown on submission, and no server or
+recipient receipt has been observed.
 
 `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
 result provenance is labelled `hex-cli-local`. It does not expose a network
