@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { HexCliTranscriber } from "../../src/modules/voice/hex-cli";
 
 function silentWav(): Buffer {
@@ -22,6 +24,7 @@ function silentWav(): Buffer {
 }
 
 const hexModelAvailable = spawnSync("hex", ["model", "status"], { stdio: "ignore" }).status === 0;
+const runRealHexFixture = process.env.WHATSAPP_MCP_TEST_HEX === "1" && hexModelAvailable;
 
 describe("Hex local model adapter", () => {
   test.skipIf(!hexModelAvailable)(
@@ -48,4 +51,16 @@ describe("Hex local model adapter", () => {
       code: "UNSUPPORTED",
     });
   });
+
+  test.skipIf(!runRealHexFixture)(
+    "recognizes the local spoken-phrase fixture with the installed Hex model",
+    async () => {
+      const fixture = await readFile(resolve(import.meta.dir, "../fixtures/spoken-phrase.ogg"));
+      const result = await new HexCliTranscriber().transcribe(fixture);
+      expect(result.backend).toBe("hex-cli-local");
+      expect(result.model).toBe("Parakeet Unified English");
+      expect(result.text.toLowerCase()).toContain("quick brown fox");
+    },
+    120_000,
+  );
 });

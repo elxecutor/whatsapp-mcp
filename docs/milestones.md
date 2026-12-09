@@ -870,33 +870,40 @@ model, but it is Parakeet (not Whisper) and Hex exposes it through its own CLI,
 not the configured loopback OpenAI-compatible Whisper HTTP endpoint. Added an
 explicit opt-in `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` adapter that uses FFmpeg
 and Hex's local `model transcribe` command with a private temporary WAV, bounded
-output and timeout, and cleanup. The Whisper endpoint takes precedence when
-both backends are configured. `HexCliTranscriber` was exercised against the
-installed selected model using a synthetic silent fixture; it returned an
-empty transcript as expected for no speech. This confirms model invocation,
-not recognition accuracy. Running `hex transcribe --json` against the synthetic
-tone/Ogg fixture separately returned structured `no-speech` (exit 4). No genuine
-speech fixture is presently available. There is still no `whisper`,
+output and timeout, and cleanup. Streaming WAV headers from FFmpeg's stdout are
+finalized before Hex reads them (Hex rejects the unknown-size `0xffffffff` data
+length). The Whisper endpoint takes precedence when both backends are
+configured. A local Piper voice generated the known phrase “The quick brown fox
+jumps over the lazy dog. Today is a clear and sunny morning” into a small Ogg
+fixture. Hex's actual selected Parakeet model recognized that spoken phrase via
+the `HexCliTranscriber` adapter; this is the first verified real-model speech
+transcription, not a fake response. There is still no `whisper`,
 `whisper-cli`, Python `whisper`/`faster_whisper`/`whisperx` runtime or cached
 Hugging Face Whisper model.
 
-The WhatsApp MCP connection currently reports `error` (last disconnect code
-408); no live voice-note receive/download/transcription/send test was
-performed. A backend compatible with the configured interface (or a deliberate
-Hex-specific adapter), a spoken test fixture, and a connected authorized
-secondary account/test recipient are needed for remaining live gates. Mocks do
-not satisfy those gates.
+At the time of the initial probe the WhatsApp MCP connection was `error`
+(disconnect code 408). After the user asked to restore it, the configured MCP
+server was disconnected/reconnected; read-only status now reports `open` with
+stored credentials. `list_voice_notes` for the existing test group returns no
+locally indexed PTT items (`partial: true`), so a real incoming voice-note
+sample is still needed. No live voice-note receive/download/transcription/send
+test has yet been performed. The live receive/download/transcription gate needs
+a voice note sent to this account from an authorized secondary account/test
+recipient. The live approved-send gate requires the user to approve the
+prepared action in the trusted local CLI. Mocks do not satisfy those gates.
 
 `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
 result provenance is labelled `hex-cli-local`. It does not expose a network
-listener. Real installed-model invocation is verified on a no-speech fixture,
-but a spoken-phrase recognition result and Whisper-HTTP backend remain
-unverified.
+listener. Repeat spoken-fixture test with
+`WHATSAPP_MCP_TEST_HEX=1 bun test tests/unit/hex-cli-transcriber.test.ts`.
+Whisper-HTTP remains a separate backend and is not configured.
 
-Regression evidence: `bun run typecheck`, `bun run lint`, `bun test` (190
-passed, 1,077 assertions across 42 files), `bun run smoke:mcp` (handshake lists
-all five voice-note operations; SQLite FTS5 available), and `git diff --check`
-pass.
+Regression evidence: `WHATSAPP_MCP_TEST_HEX=1 bun test
+tests/unit/hex-cli-transcriber.test.ts` (3 passed, including recognition of the
+known spoken phrase by the installed model); `bun run typecheck`, `bun run
+lint`, `bun test` (190 passed, 1 skipped opt-in real-model test, 1,077
+assertions across 42 files), `bun run smoke:mcp` (handshake lists all five
+voice-note operations; SQLite FTS5 available), and `git diff --check` pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
 tests; approved live audio/voice-note round trip where supported. No gate

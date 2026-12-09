@@ -10,6 +10,26 @@ const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+function finalizeStreamingWav(input: Buffer): Buffer {
+  const wav = Buffer.from(input);
+  let offset = 12;
+  while (offset + 8 <= wav.length) {
+    const size = wav.readUInt32LE(offset + 4);
+    if (wav.toString("ascii", offset, offset + 4) === "data" && size === 0xffff_ffff) {
+      const dataLength = wav.length - offset - 8;
+      if (dataLength % 2 !== 0) {
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "FFmpeg returned misaligned PCM audio");
+      }
+      wav.writeUInt32LE(dataLength, offset + 4);
+      wav.writeUInt32LE(wav.length - 8, 4);
+      return wav;
+    }
+    if (size === 0xffff_ffff || offset + 8 + size > wav.length) break;
+    offset += 8 + size + (size % 2);
+  }
+  return wav;
+}
+
 /** Direct adapter for Hex's selected local model; never opens a network endpoint. */
 export class HexCliTranscriber {
   readonly enabled = true;
@@ -49,7 +69,7 @@ export class HexCliTranscriber {
         "Audio input is empty or exceeds the 10 MiB limit",
       );
     }
-    const wav = await this.convert(input);
+    const wav = finalizeStreamingWav(await this.convert(input));
     if (
       wav.length < 44 ||
       wav.length > 32 * 1024 * 1024 ||
