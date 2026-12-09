@@ -660,7 +660,19 @@ pending. The full offline regression passes `bun run typecheck`, `bun run lint`,
 `bun test` (166 passed, 965 assertions), `bun run smoke:mcp` (including
 `extract_document_text`) and `git diff --check`.
 
-Remaining: authorized live download and send verification. Analysis requires an
+Live media send: a synthetic 384×384 PNG was created locally with private file
+permissions and passed the configured PNG-signature check. The user approved
+the exact recipient, path, size, digest and caption through the local CLI; one
+`send_media` action was executed. The tool returned `submitted` and a message
+ID; delivery/read status remains unknown and no retry occurred. A subsequent
+single download attempt for that exact outgoing message failed safely before
+network access with `UNAVAILABLE` because its locally synced message record had
+no media key or file digest (only URL/direct-path fields). Do not retry this
+message. To verify downloads, the user must send a non-sensitive image into
+the dedicated test group so the local event contains incoming decryption
+metadata; after that, one explicitly scoped download can be attempted.
+
+Remaining: authorized live download verification. Analysis requires an
 explicitly configured backend or client and is not implemented.
 
 Gate: fixture and authorized live send/download tests, file size limits,
