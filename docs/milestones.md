@@ -1010,6 +1010,14 @@ live server acceptance or recipient rendering. Only text status has been
 live-tested. Live image/video publication was not attempted; the local
 JPEG/PNG/MP4 and 10 MiB checks do not verify video codec or duration.
 
+After fresh, separate interactive CLI approvals, one JPEG status (343 bytes)
+and one H.264 MP4 status (1 s, 1,666 bytes) were each submitted once to the
+same explicitly selected audience JID. The server returned `submitted` for
+the image (`3EB0FF63BDB677699CBBCB`) and video (`3EB0B5516CFFBFBCF30A88`).
+Recipient visibility for these media statuses has not yet been independently
+confirmed; do not treat `submitted` or the local optimistic status cache as
+delivery proof.
+
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
 `tests/unit/status-mutations.test.ts` covers exact explicit audience binding,
@@ -1027,12 +1035,12 @@ visibility confirmed by the user. The sender-side “My Status” discrepancy
 remains unresolved. Reply/delete/viewer tests are not applicable without further
 upstream evidence.
 
-Remaining gate: investigate why the sender account's own “My Status” view does
-not show a recipient-visible status. The current interface does not provide an
-independent status-feed readback; use source evidence or non-mutating
-diagnostics first. Do not republish to troubleshoot without a new explicit
-approval. Reply, delete and viewer operations remain unsupported; do not
-live-test them absent new upstream evidence.
+Remaining gate: confirm whether the recipient can see each image/video status;
+the current interface has no independent status-feed/viewer readback. The
+sender account's own “My Status” discrepancy remains unresolved. Use source
+evidence or non-mutating diagnostics first; do not republish without a new
+explicit approval. Reply, delete and viewer operations remain unsupported; do
+not live-test them absent new upstream evidence.
 
 ---
 
