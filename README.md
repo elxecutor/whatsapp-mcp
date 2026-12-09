@@ -24,7 +24,8 @@ SQLite FTS5.
 > submitted and the user confirmed deletion in the recipient's chat;
 > CLI-approved test sends for PNG, PDF, MP4 and Ogg and incoming-media downloads
 > for JPEG, PDF, PNG, MP4 and Ogg were exercised against the dedicated test group. The
-> user confirmed PNG, MP4, PDF and the corrected Ogg send appeared. Incoming
+> user confirmed PNG, MP4, PDF and the corrected Ogg send appeared. A CLI-
+> approved JPEG send was submitted; its receipt remains unconfirmed. Incoming
 > PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
 > and PDF downloads were also verified and removed. Voice notes and status are
 > not implemented.
@@ -55,8 +56,9 @@ MP4 and Ogg test sends were submitted; at your explicit request, PNG/MP4/Ogg
 were each submitted one additional time. After the user reported Ogg was not
 visible, the Ogg MIME was corrected to Baileys' canonical Opus type and that
 test was submitted once; the user confirmed it appeared. Live downloads cover
-JPEG, PDF, PNG, MP4 and Ogg; the PNG/MP4/Ogg temporary copies were verified
-with mode `0600`, not opened, and removed. JPEG sending remains untested live.
+JPEG, PDF, PNG, MP4 and Ogg; the incoming copies were verified with mode
+`0600`, not opened, and removed. A CLI-approved JPEG send was submitted, but
+its synced record is `PENDING` and receipt is unconfirmed.
 The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
 instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME.
 `extract_document_text` extracts
