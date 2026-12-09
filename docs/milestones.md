@@ -1075,11 +1075,16 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   with semantic search disabled.
 - MCP integration test invokes the tool and checks the disabled-backend
   response. An idle server process was also SIGTERM-tested; it exited 0 and
-  SQLite reopened with `PRAGMA integrity_check = ok`. Unit tests cover
-  embedding response validation, loopback-only configuration, ranking,
-  ordinary-text and transcript refresh/deletion, and deterministic labeled
-  retrieval. This turn's full suite passed: 207 passed, 1 skipped, 0 failed.
-  Typecheck, lint, MCP smoke, and `git diff --check` also passed.
+  SQLite reopened with `PRAGMA integrity_check = ok`. A subprocess integration
+  fixture starts `WhatsAppLifecycle` from stored credentials with a fake socket
+  (no WhatsApp network access), confirms its connection lock is held, sends
+  SIGTERM, and verifies exit 0, lock removal, disconnected state, and SQLite
+  integrity. This verifies shutdown of an active lifecycle owner, not a live
+  Baileys network connection.
+- Unit tests cover embedding response validation, loopback-only configuration,
+  ranking, ordinary-text and transcript refresh/deletion, and deterministic
+  labeled retrieval. Full suite: 208 passed, 1 skipped, 0 failed. Typecheck,
+  lint, MCP smoke, and `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
   owner service, or frontend protocol. Documented single-client mode remains
@@ -1101,15 +1106,14 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   stale-model cleanup. Vectors for older model IDs remain stored but are not
   mixed into results.
 - Test migration upgrade from an existing populated v8 database, large/partial
-  corpora, timeout and cancellation behavior, and shutdown with an active
-  WhatsApp lifecycle/held connection lock. The idle-process test does not cover
-  those connected states.
+  corpora, timeout and cancellation behavior, and shutdown with a live Baileys
+  network connection.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.
 
 Gate remains open until real-model retrieval evaluation is recorded and
-connected-lifecycle shutdown coverage is verified. Concurrent clients remain
+remaining migration/backend edge cases are verified. Concurrent clients remain
 unsupported; single-client operation is the documented mode.
 
 ---
