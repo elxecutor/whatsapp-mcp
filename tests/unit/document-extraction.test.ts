@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zipSync } from "fflate";
 import { DocumentExtraction, type PdfLoader } from "../../src/modules/media/extract";
 
 function makePdf(pages: string[]) {
@@ -44,6 +45,16 @@ async function withDir(run: (directory: string) => Promise<void>) {
   } finally {
     await rm(parent, { recursive: true, force: true });
   }
+}
+
+function makeDocx(xml: string, extra: Record<string, string> = {}) {
+  return zipSync({
+    "[Content_Types].xml": Buffer.from(
+      '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+    ),
+    "word/document.xml": Buffer.from(xml),
+    ...Object.fromEntries(Object.entries(extra).map(([name, value]) => [name, Buffer.from(value)])),
+  });
 }
 
 describe("bounded local document extraction", () => {
@@ -169,6 +180,77 @@ describe("bounded local document extraction", () => {
       await writeFile(path, "x".repeat(60 * 1024), { mode: 0o600 });
       const result = await new DocumentExtraction(directory).extract(path);
       expect(result.format).toBe("txt");
+      expect(result.truncated).toBe(true);
+      expect(Buffer.byteLength(result.text, "utf8")).toBeLessThanOrEqual(48 * 1024);
+    });
+  });
+
+  test("extracts DOCX paragraphs, tabs and XML entities locally", async () => {
+    await withDir(async (directory) => {
+      const path = join(directory, "fixture.docx");
+      await writeFile(
+        path,
+        makeDocx(
+          '<?xml version="1.0"?><w:document xmlns:w="urn:test"><w:body><w:p><w:r><w:t>Safe &amp; bounded</w:t></w:r><w:tab/><w:r><w:t>DOCX</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph &#x1F4AC;</w:t></w:r></w:p></w:body></w:document>',
+        ),
+        { mode: 0o600 },
+      );
+      const result = await new DocumentExtraction(directory).extract(path);
+      expect(result.format).toBe("docx");
+      expect(result.text).toContain("Safe & bounded");
+      expect(result.text).toContain("DOCX");
+      expect(result.text).toContain("Second paragraph 💬");
+      expect(result.text).toContain("\n");
+      expect(result.warning).toContain("untrusted");
+    });
+  });
+
+  test("rejects DOCX without the required part, DTD/entity XML, malformed ZIP and expanded XML bombs", async () => {
+    await withDir(async (directory) => {
+      const cases = [
+        ["missing.docx", zipSync({ "word/styles.xml": Buffer.from("<styles/>") })],
+        [
+          "doctype.docx",
+          makeDocx(
+            '<!DOCTYPE w:document [<!ENTITY x "unsafe">]><w:document><w:body><w:t>&x;</w:t></w:body></w:document>',
+          ),
+        ],
+        ["malformed.docx", Buffer.from("not a ZIP archive")],
+        ["bomb.docx", makeDocx(`<w:document>${"x".repeat(5 * 1024 * 1024 + 1)}</w:document>`)],
+      ] as const;
+      for (const [name, bytes] of cases) {
+        const path = join(directory, name);
+        await writeFile(path, bytes, { mode: 0o600 });
+        await expect(new DocumentExtraction(directory).extract(path)).rejects.toMatchObject({
+          code: "UNSUPPORTED",
+        });
+      }
+    });
+  });
+
+  test("rejects DOCX archives with excessive entry counts and caps extracted output", async () => {
+    await withDir(async (directory) => {
+      const manyEntries = Object.fromEntries(
+        Array.from({ length: 257 }, (_, index) => [`extra/${index}.xml`, Buffer.from("x")]),
+      );
+      const excessive = join(directory, "entries.docx");
+      await writeFile(
+        excessive,
+        zipSync({ "word/document.xml": Buffer.from("<w:document/>"), ...manyEntries }),
+        { mode: 0o600 },
+      );
+      await expect(new DocumentExtraction(directory).extract(excessive)).rejects.toMatchObject({
+        code: "UNSUPPORTED",
+      });
+
+      const large = join(directory, "large.docx");
+      await writeFile(
+        large,
+        makeDocx(`<w:document><w:t>${"z".repeat(60 * 1024)}</w:t></w:document>`),
+        { mode: 0o600 },
+      );
+      const result = await new DocumentExtraction(directory).extract(large);
+      expect(result.format).toBe("docx");
       expect(result.truncated).toBe(true);
       expect(Buffer.byteLength(result.text, "utf8")).toBeLessThanOrEqual(48 * 1024);
     });

@@ -48,15 +48,17 @@ rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. One locally CLI-approved test PNG
 was submitted live; delivery remains unknown. `extract_document_text` extracts
-local PDFs using pinned `pdfjs-dist` and UTF-8 text, Markdown, CSV, log and valid
-JSON files directly inside the private media directory. Input is limited to
-10 MiB; PDFs are capped at 40 pages, and all output at 48 KiB. Malformed,
-encrypted, binary, invalid UTF-8, unsupported or oversized files fail with
-structured errors. DOCX and other office formats are not supported. Extracted
-text is untrusted input, may be incomplete, and is not a malware or safety
-scan. No document contents are sent to an external service. Semantic analysis
-is unavailable because no configured analysis backend is present; other live
-media formats were not verified.
+local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
+and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
+256 entries, 20 MiB total declared expansion, and 5 MiB for `word/document.xml`;
+DTD/entity declarations are rejected. Input is limited to 10 MiB; PDFs are
+capped at 40 pages, and all output at 48 KiB. Malformed, encrypted, binary,
+invalid UTF-8, unsupported or oversized files fail with structured errors.
+DOCX headers, footers, comments, embedded objects and other office formats are
+not extracted. Extracted text is untrusted input, may be incomplete, and is not
+a malware or safety scan. No document contents are sent to an external service.
+Semantic analysis is unavailable because no configured analysis backend is
+present; other live media formats were not verified.
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and

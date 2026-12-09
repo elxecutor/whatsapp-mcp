@@ -649,19 +649,23 @@ registered `prepare_send_media` and `execute_approved_action`) and
 `git diff --check` passed.
 
 `extract_document_text` supports local PDFs with `pdfjs-dist@5.4.394` (pinned
-in the manifest and lockfile), plus UTF-8 TXT, Markdown, CSV, LOG and valid JSON.
-It uses no external service, confines access to private regular files directly
-inside the media directory, rejects symlinks and files over 10 MiB, processes
-at most 40 PDF pages, returns at most 48 KiB of text, and has a 15-second PDF
-parser deadline. DOCX and other office formats remain unsupported. Malformed
-or encrypted PDFs, binary data, invalid UTF-8 and malformed JSON return
-structured errors. The output is explicitly untrusted and partial; extraction
-is not a safety scan. Offline fixtures verify text extraction, output/page
-bounds, path and permission rejection, malformed input and timeout behavior.
-Additional fixtures verify UTF-8 text, Markdown, CSV, logs, valid JSON,
-malformed JSON, invalid UTF-8, binary rejection, and the text output cap.
+in the manifest and lockfile), UTF-8 TXT, Markdown, CSV, LOG and valid JSON,
+plus DOCX main-document text. It uses no external service and confines access
+to private regular files directly inside the media directory; symlinks and
+files over 10 MiB are rejected. PDF extraction processes at most 40 pages with
+a 15-second parser deadline. DOCX ZIP preflight limits archives to 256 entries,
+20 MiB total declared expansion and a 5 MiB `word/document.xml`; ZIP64,
+encrypted/multidisk archives, DTDs and entity declarations are rejected. DOCX
+headers, footers, comments and embedded objects are not extracted. All output is
+capped at 48 KiB. Malformed or encrypted PDFs, malformed archives/XML, binary
+data, invalid UTF-8 and malformed JSON return structured errors. The output is
+explicitly untrusted and partial; extraction is not a safety scan. Offline
+fixtures verify PDF/text formats, DOCX paragraphs/entities, ZIP entry and
+expansion bounds, DTD rejection, malformed archives, output bounds, path and
+permission rejection and parser timeout behavior.
 Current offline regression: `bun run typecheck`, `bun run lint`, `bun test`
-(170 passed, 988 assertions), `bun run smoke:mcp` and `git diff --check` pass.
+(173 passed, 1,002 assertions), `bun run smoke:mcp` and `git diff --check`
+pass.
 
 Live media send: a synthetic 384×384 PNG was created locally with private file
 permissions and passed the configured PNG-signature check. The user approved
