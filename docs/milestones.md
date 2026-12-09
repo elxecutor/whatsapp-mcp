@@ -993,7 +993,13 @@ contained that same ID. The user confirmed the recipient account displayed
 “Yooo” as a status from the test account, but reported that it does not appear
 in the sender account’s own “My Status” view. Recipient visibility is therefore
 verified by user report; sender-side feed synchronization remains unresolved.
-No further publication was attempted.
+No further publication was attempted. Important verification limitation:
+pinned `messages-send.js` calls `emitOwnMessage(fullMsg)` after
+`relayMessageInternal` returns (`sendMessage` lines 1510–1520); with
+`emitOwnEvents`, this feeds `upsertMessage` into the local event/cache
+(`emitOwnMessage` lines 1240–1255). Therefore seeing the outgoing status in our
+cache is not independent evidence of server delivery; the recipient's
+user-confirmed view is the live delivery evidence for this test.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
@@ -1013,8 +1019,9 @@ remains unresolved. Reply/delete/viewer tests are not applicable without further
 upstream evidence.
 
 Remaining gate: investigate why the sender account's own “My Status” view does
-not show a recipient-visible status. Use source evidence or non-mutating
-diagnostics first; do not republish to troubleshoot without a new explicit
+not show a recipient-visible status. The current interface does not provide an
+independent status-feed readback; use source evidence or non-mutating
+diagnostics first. Do not republish to troubleshoot without a new explicit
 approval. Reply, delete and viewer operations remain unsupported; do not
 live-test them absent new upstream evidence.
 
