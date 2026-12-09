@@ -617,8 +617,23 @@ No Milestone 5 live verification has been performed.
 Regression: `bun run typecheck`, `bun run lint`, `bun test` (150 passed,
 900 assertions), `bun run smoke:mcp` and `git diff --check` passed.
 
-Remaining: implement and test bounded downloads, MIME/content validation,
-safe storage and cleanup, approval-bound sending and document extraction;
+`download_media` downloads supported originals to opaque names in a private
+local directory. The 10 MiB and 30-second bounds apply to full downloads;
+size, sender-declared MIME signature and SHA-256 are checked before publishing.
+The pinned Baileys stream verifies the complete encrypted media MAC; failed or
+timed-out attempts remove temporary files. It does not request reuploads or
+retry; expired/unavailable content returns a structured error. Supported
+signatures are JPEG, PNG, MP4, PDF and Ogg. Signature checks are not malware
+scanning, and the sender's digest is not independent proof of trustworthiness.
+Successful plaintext files persist until manually removed. No live download has
+been performed; fixture tests cannot establish server compatibility.
+Offline regression: `bun run typecheck`, `bun run lint`, `bun test` (158 passed,
+931 assertions), `bun run smoke:mcp` and `git diff --check` passed. Tests cover
+size, digest, MIME signature, failed streams, timeouts, stale source, private
+directory checks, partial-file cleanup and rejection of an untrusted URL by
+the pinned Baileys implementation.
+
+Remaining: implement and test approval-bound sending and document extraction;
 perform separately authorized live send and download tests. Analysis requires
 an explicitly configured backend or client and is not implemented.
 

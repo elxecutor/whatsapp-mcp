@@ -22,15 +22,22 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> media downloading, voice notes and status are not implemented.
+> media download is offline-tested only; voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
 Milestone 5 is in progress. `list_media` and `get_media_metadata` read
 bounded metadata from locally synced, safely indexed messages; metadata is
 sender-declared and may be incomplete. They do not download media or expose
-media keys or URLs. Downloads, media sending and document extraction are not
-yet implemented or live-verified.
+media keys or URLs. `download_media` fetches a supported original to the
+configured private media directory (default `data/media`), with a 10 MiB
+per-file limit and 30-second timeout. It checks the completed stream, declared
+size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
+PDF and Ogg audio. It returns an opaque local path, not binary content. Files
+are plaintext and remain until the user deletes them; a successful signature
+check does not make a file safe to open. Failed downloads remove their partial
+file. Download has offline tests only; media sending and document extraction
+are not yet implemented.
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and

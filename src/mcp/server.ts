@@ -71,7 +71,7 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
     registerMessageSearch(server, deps.repository, deps.config.maxPageSize);
-    registerMediaReads(server, deps.repository, deps.config.maxPageSize);
+    registerMediaReads(server, deps.repository, deps.config.maxPageSize, deps.config.mediaDir);
   }
 
   return server;

@@ -2,14 +2,17 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
+import { MediaDownloads } from "./download";
 import { MediaReads } from "./reads";
 
 export function registerMediaReads(
   server: McpServer,
   repository: WhatsAppRepository,
   maxPageSize: number,
+  mediaDir: string,
 ) {
   const reads = new MediaReads(repository);
+  const downloads = new MediaDownloads(repository, mediaDir);
   const annotations = {
     readOnlyHint: true,
     destructiveHint: false,
@@ -55,5 +58,30 @@ export function registerMediaReads(
       annotations,
     },
     async (args) => wrap(() => reads.get(args.chatId, args.messageId, args.participant)),
+  );
+  server.registerTool(
+    "download_media",
+    {
+      description:
+        "Download one supported original to private local storage, with a 10 MiB limit and content checks. This accesses WhatsApp media servers and writes a local file.",
+      inputSchema: {
+        chatId: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(await downloads.download(args.chatId, args.messageId, args.participant));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   );
 }
