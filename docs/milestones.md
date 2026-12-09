@@ -985,7 +985,11 @@ adapter passes only that explicit list through Baileys `statusJidList`; it never
 uses an implicit/default audience. The existing one-shot CLI approval gate
 consumes and audits `publish_status`, handles ambiguous outcomes without retry,
 and returns delivery as unknown. No status is fetched or marked viewed by
-reads. Publication remains offline-tested only and has not been live-executed.
+reads. One live text status was prepared for the exact user-supplied number,
+resolved to one locally observed JID, and approved through the interactive
+CLI. The approved action was executed once and returned `submitted` with
+message ID `3EB0C3644609D3CBDC4365`; a subsequent local status-cache read
+contained that same ID. Recipient-side delivery or visibility was not verified.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
@@ -998,18 +1002,15 @@ status-viewer access returns `UNSUPPORTED`. Full regression after this slice:
 199 passed, 1 opt-in test skipped (1,116 assertions across 44 files);
 typecheck, lint, MCP smoke and `git diff --check` pass. A live cached list
 returned ten statuses and a live exact-ID retrieval succeeded without
-downloading media or returning status text in the verification evidence. No
-status was published. The authorized live publish test is blocked on the user
-choosing the exact test audience and approving the prepared text in the trusted
-CLI; live reply/delete/viewer tests are not applicable without further upstream
-evidence.
+downloading media or returning status text in the verification evidence. The
+live publication outcome is submitted and locally observed; delivery to the
+recipient remains unverified. Reply/delete/viewer tests are not applicable
+without further upstream evidence.
 
-Remaining gate: in a dedicated authorized test account, publish one deliberately
-chosen status to the exact audience JIDs supplied by the user, after trusted CLI
-approval, then independently verify it appeared. Do not attempt live publish
-until the user supplies that audience and approves the exact content. Reply,
-delete and viewer operations remain unsupported; do not live-test them absent
-new upstream evidence.
+Remaining gate: independently confirm recipient-side visibility if a suitable
+test recipient is available; local cache observation does not establish
+delivery. Reply, delete and viewer operations remain unsupported; do not live-test
+them absent new upstream evidence.
 
 ---
 

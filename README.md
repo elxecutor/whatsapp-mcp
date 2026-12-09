@@ -34,8 +34,9 @@ SQLite FTS5.
 > client-assisted disclosure tools only (they do not invoke a model). Milestone
 > 7 is in progress: cached, unexpired status listing/retrieval and text/image/
 > video status preparation are available. Publication requires an explicit
-> audience JID list and trusted single-use CLI approval; live status publication
-> is not yet tested.
+> audience JID list and trusted single-use CLI approval. One approved live text
+> status was submitted to one explicit JID and its status ID appeared in the
+> local cache; recipient-side visibility/delivery remains unknown.
 > Reply/delete/viewer capabilities remain unsupported.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
