@@ -251,4 +251,69 @@ describe("local semantic search", () => {
     );
     await expect(malformed.embed(["bad"])).rejects.toMatchObject({ code: "UNAVAILABLE" });
   });
+
+  test("local embedding request timeout and caller cancellation are distinct", async () => {
+    const waitForAbort = (_input: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("expected abort signal");
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    const timedOut = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:11434",
+      waitForAbort,
+      5,
+    );
+    await expect(timedOut.embed(["wait"])).rejects.toMatchObject({ code: "TIMEOUT" });
+
+    const controller = new AbortController();
+    const cancelled = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:11434",
+      (input, init) => {
+        const request = waitForAbort(input, init);
+        controller.abort();
+        return request;
+      },
+      1_000,
+    );
+    await expect(cancelled.embed(["cancel"], controller.signal)).rejects.toMatchObject({
+      code: "CANCELLED",
+    });
+  });
+
+  test("pre-cancelled semantic search does no embedding work", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "cancelled");
+      repo.saveMessage(
+        {
+          key: { remoteJid: "1@s.whatsapp.net", id: "one", fromMe: false },
+          message: { conversation: "must not be embedded" },
+        },
+        "event",
+      );
+      const backend = new FixtureBackend();
+      const search = new SemanticSearch(
+        db,
+        repo.accountId,
+        backend,
+        new SqliteVectorIndex(db, repo.accountId),
+      );
+      const controller = new AbortController();
+      controller.abort();
+      await expect(search.search("query", 5, controller.signal)).rejects.toMatchObject({
+        code: "CANCELLED",
+      });
+      expect(backend.calls).toEqual([]);
+      expect(new SqliteVectorIndex(db, repo.accountId).getTextHashes(backend.model).size).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
 });

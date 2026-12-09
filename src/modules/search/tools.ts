@@ -45,7 +45,7 @@ export function registerMessageSearch(
         openWorldHint: false,
       },
     },
-    async ({ query, limit }) => {
+    async ({ query, limit }, extra) => {
       if (!semantic) {
         return errorResult(
           new AppError(
@@ -62,7 +62,7 @@ export function registerMessageSearch(
         );
       }
       try {
-        return okResult(await semantic.search(query, limit));
+        return okResult(await semantic.search(query, limit, extra.signal));
       } catch (error) {
         return errorResult(error);
       }

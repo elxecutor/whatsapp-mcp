@@ -4,7 +4,7 @@ import { AppError, ERROR_CODES } from "../../core/errors";
 
 export interface EmbeddingBackend {
   readonly model: string;
-  embed(texts: readonly string[]): Promise<readonly (readonly number[])[]>;
+  embed(texts: readonly string[], signal?: AbortSignal): Promise<readonly (readonly number[])[]>;
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -14,22 +14,37 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
     readonly model: string,
     private readonly endpoint: string,
     private readonly request: FetchLike = fetch,
+    private readonly timeoutMs = 15_000,
   ) {}
 
-  async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
+  async embed(
+    texts: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<readonly (readonly number[])[]> {
     if (texts.length < 1 || texts.length > 32) {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Embedding batch size must be 1–32");
     }
+    if (signal?.aborted) {
+      throw new AppError(ERROR_CODES.CANCELLED, "Embedding request was cancelled");
+    }
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     let response: Response;
     try {
       response = await this.request(`${this.endpoint.replace(/\/$/, "")}/v1/embeddings`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ model: this.model, input: texts }),
-        signal: AbortSignal.timeout(15_000),
+        signal: requestSignal,
         redirect: "error",
       });
     } catch (cause) {
+      if (signal?.aborted)
+        throw new AppError(ERROR_CODES.CANCELLED, "Embedding request was cancelled", { cause });
+      if (timeoutSignal.aborted)
+        throw new AppError(ERROR_CODES.TIMEOUT, "Local embedding backend request timed out", {
+          cause,
+        });
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend request failed", {
         cause,
       });
@@ -43,6 +58,12 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
     try {
       body = await response.text();
     } catch (cause) {
+      if (signal?.aborted)
+        throw new AppError(ERROR_CODES.CANCELLED, "Embedding request was cancelled", { cause });
+      if (timeoutSignal.aborted)
+        throw new AppError(ERROR_CODES.TIMEOUT, "Local embedding backend request timed out", {
+          cause,
+        });
       throw new AppError(
         ERROR_CODES.UNAVAILABLE,
         "Local embedding backend response could not be read",
@@ -272,7 +293,7 @@ export class SemanticSearch {
     private readonly index: VectorIndex,
   ) {}
 
-  async search(query: string, limit: number) {
+  async search(query: string, limit: number, signal?: AbortSignal) {
     if (
       !query.trim() ||
       Buffer.byteLength(query, "utf8") > 256 ||
@@ -281,6 +302,9 @@ export class SemanticSearch {
       limit > 50
     ) {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search query or limit");
+    }
+    if (signal?.aborted) {
+      throw new AppError(ERROR_CODES.CANCELLED, "Semantic search was cancelled");
     }
     const corpus = this.db
       .query(
@@ -316,7 +340,10 @@ export class SemanticSearch {
     }
     for (let offset = 0; offset < missing.length; offset += 32) {
       const batch = missing.slice(offset, offset + 32);
-      const vectors = await this.backend.embed(batch.map(({ row }) => row.body));
+      const vectors = await this.backend.embed(
+        batch.map(({ row }) => row.body),
+        signal,
+      );
       if (vectors.length !== batch.length) {
         throw new AppError(
           ERROR_CODES.UNAVAILABLE,
@@ -340,7 +367,7 @@ export class SemanticSearch {
         }),
       );
     }
-    const [queryVector] = await this.backend.embed([query.trim()]);
+    const [queryVector] = await this.backend.embed([query.trim()], signal);
     if (!queryVector)
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no query vector");
     const hits = this.index.search(this.backend.model, queryVector, limit);

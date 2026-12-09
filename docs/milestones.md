@@ -1085,7 +1085,14 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   ranking, ordinary-text and transcript refresh/deletion, deterministic labeled
   retrieval, and the 5,000-record cap/partial-coverage boundary. The larger
   fixture verified batch maximum 32 and exactly 5,000 local records embedded.
-  Full suite: 210 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+- Embedding fetches now receive the MCP request cancellation signal and a
+  15-second timeout. Cancellation and timeout map to distinct `CANCELLED` and
+  `TIMEOUT` errors; offline tests use a short injected timeout and verify that
+  a pre-cancelled search performs no embedding or index writes.
+- A read-only `bun run cli -- status` reported an open connection with stored
+  credentials. No live shutdown was attempted because that owner may be in use;
+  the active-lifecycle test remains the isolated fake-socket test above.
+- Full suite: 212 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
@@ -1116,8 +1123,8 @@ capabilities work without an embedding service.
 - Add query filters/pagination, backend identity/version provenance and explicit
   stale-model cleanup. Vectors for older model IDs remain stored but are not
   mixed into results.
-- Timeout/cancellation and shutdown with a live Baileys network connection
-  still need additional coverage.
+- Shutdown with a live Baileys network connection still needs coverage when it
+  can be done without interrupting an existing owner.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.
