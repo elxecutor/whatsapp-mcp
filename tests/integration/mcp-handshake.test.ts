@@ -118,7 +118,7 @@ describe("MCP stdio handshake", () => {
           code: "UNSUPPORTED",
           details: {
             backendConfigured: false,
-            vectorIndexConfigured: false,
+            vectorIndexConfigured: true,
             lexicalAlternative: "search_messages",
           },
         },

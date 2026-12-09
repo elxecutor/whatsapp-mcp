@@ -526,6 +526,34 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    version: 8,
+    name: "local_semantic_vectors",
+    sql: `
+      CREATE TABLE semantic_vectors (
+        account_id TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL CHECK(length(CAST(model AS BLOB))<=128),
+        text_sha256 TEXT NOT NULL CHECK(length(text_sha256)=64),
+        dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 1 AND 65536),
+        vector_json TEXT NOT NULL CHECK(length(CAST(vector_json AS BLOB))<=2097152),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,chat_jid,message_id,participant_jid,model),
+        FOREIGN KEY(account_id,chat_jid,message_id,participant_jid)
+          REFERENCES messages(account_id,chat_jid,message_id,participant_jid) ON DELETE CASCADE
+      );
+      CREATE INDEX semantic_vectors_account_model
+        ON semantic_vectors(account_id,model);
+      CREATE TRIGGER semantic_vectors_message_tombstone AFTER UPDATE OF tombstone_scope ON messages
+        WHEN NEW.tombstone_scope IS NOT NULL BEGIN
+        DELETE FROM semantic_vectors
+        WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

@@ -5,19 +5,30 @@ import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import { MessageSearch } from "./messages";
 import { MetadataSearch } from "./metadata";
+import { LocalHttpEmbeddingBackend, SemanticSearch, SqliteVectorIndex } from "./semantic";
 
 export function registerMessageSearch(
   server: McpServer,
   repository: WhatsAppRepository,
   maxPageSize: number,
+  embedding?: { readonly endpoint: string; readonly model: string },
 ) {
   const search = new MessageSearch(repository);
   const metadata = new MetadataSearch(repository);
+  const semantic = embedding
+    ? new SemanticSearch(
+        repository.db,
+        repository.accountId,
+        new LocalHttpEmbeddingBackend(embedding.model, embedding.endpoint),
+        new SqliteVectorIndex(repository.db, repository.accountId),
+      )
+    : undefined;
   server.registerTool(
     "semantic_search",
     {
-      description:
-        "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no embedding backend or vector index is configured; use search_messages for lexical search.",
+      description: semantic
+        ? "Search locally synced ordinary text by meaning using the configured loopback embedding backend. Eligible records are embedded and indexed locally on demand; use search_messages for lexical search."
+        : "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no local embedding backend is configured; use search_messages for lexical search.",
       inputSchema: {
         query: z.string().min(1).max(256),
         limit: z
@@ -28,26 +39,34 @@ export function registerMessageSearch(
           .default(Math.min(50, maxPageSize)),
       },
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: semantic === undefined,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,
       },
     },
-    async () =>
-      errorResult(
-        new AppError(
-          ERROR_CODES.UNSUPPORTED,
-          "Semantic search is unavailable: no local embedding backend is configured",
-          {
-            details: {
-              backendConfigured: false,
-              vectorIndexConfigured: false,
-              lexicalAlternative: "search_messages",
+    async ({ query, limit }) => {
+      if (!semantic) {
+        return errorResult(
+          new AppError(
+            ERROR_CODES.UNSUPPORTED,
+            "Semantic search is unavailable: no local embedding backend is configured",
+            {
+              details: {
+                backendConfigured: false,
+                vectorIndexConfigured: true,
+                lexicalAlternative: "search_messages",
+              },
             },
-          },
-        ),
-      ),
+          ),
+        );
+      }
+      try {
+        return okResult(await semantic.search(query, limit));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   );
   server.registerTool(
     "search_messages",

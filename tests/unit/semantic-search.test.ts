@@ -1,0 +1,162 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import {
+  type EmbeddingBackend,
+  LocalHttpEmbeddingBackend,
+  SemanticSearch,
+  SqliteVectorIndex,
+} from "../../src/modules/search/semantic";
+import { WhatsAppRepository } from "../../src/storage/repository";
+
+class FixtureBackend implements EmbeddingBackend {
+  readonly model = "fixture-v1";
+  readonly calls: string[][] = [];
+  async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
+    this.calls.push([...texts]);
+    return texts.map((text) => {
+      if (text.includes("car")) return [0.8, 0.2];
+      if (text.includes("banana")) return [0, 1];
+      if (text.toLowerCase().includes("automobile")) return [1, 0];
+      return [0.4, 0.6];
+    });
+  }
+}
+
+class LabeledEvaluationBackend implements EmbeddingBackend {
+  readonly model = "labeled-eval-v1";
+  async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
+    return texts.map((text) => {
+      const value = text.toLowerCase();
+      if (value.includes("car") || value.includes("automobile")) return [1, 0, 0];
+      if (value.includes("banana") || value.includes("fruit")) return [0, 1, 0];
+      if (value.includes("train") || value.includes("locomotive")) return [0, 0, 1];
+      return [1, 1, 1];
+    });
+  }
+}
+
+describe("local semantic search", () => {
+  test("ranks semantic fixtures, refreshes edited text, and removes tombstones", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "account-a");
+      repo.saveMessage(
+        {
+          key: { remoteJid: "1@s.whatsapp.net", id: "car", fromMe: false },
+          message: { conversation: "car parked outside" },
+        },
+        "event",
+      );
+      repo.saveMessage(
+        {
+          key: { remoteJid: "1@s.whatsapp.net", id: "fruit", fromMe: false },
+          message: { conversation: "banana is yellow" },
+        },
+        "event",
+      );
+      const backend = new FixtureBackend();
+      const index = new SqliteVectorIndex(db, repo.accountId);
+      const service = new SemanticSearch(db, repo.accountId, backend, index);
+      const first = await service.search("automobile", 5);
+      expect(first.items[0]?.messageId).toBe("car");
+      expect(first.model).toBe("fixture-v1");
+      expect(first.indexedMessages).toBe(2);
+      expect(backend.calls).toHaveLength(2);
+
+      repo.updateMessage(
+        { remoteJid: "1@s.whatsapp.net", id: "car", fromMe: false },
+        { message: { conversation: "banana is yellow now" } },
+      );
+      const updated = await service.search("automobile", 5);
+      expect(updated.items.find((hit) => hit.messageId === "car")?.snippet).toContain("banana");
+      expect(backend.calls[2]).toEqual(["banana is yellow now"]);
+
+      repo.tombstoneMessage({ remoteJid: "1@s.whatsapp.net", id: "car" }, "everyone");
+      expect(
+        index.getTextHashes("fixture-v1").has(JSON.stringify(["1@s.whatsapp.net", "car", ""])),
+      ).toBe(false);
+      expect(
+        (await service.search("automobile", 5)).items.some((hit) => hit.messageId === "car"),
+      ).toBe(false);
+      expect(backend.calls).toHaveLength(5);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("labeled offline retrieval set has recall@1 of 1.0", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "evaluation");
+      for (const [id, text] of [
+        ["car", "car travels on a road"],
+        ["fruit", "banana is a fruit"],
+        ["rail", "train runs on rail"],
+      ] as const) {
+        repo.saveMessage(
+          {
+            key: { remoteJid: "eval@s.whatsapp.net", id, fromMe: false },
+            message: { conversation: text },
+          },
+          "event",
+        );
+      }
+      const search = new SemanticSearch(
+        db,
+        repo.accountId,
+        new LabeledEvaluationBackend(),
+        new SqliteVectorIndex(db, repo.accountId),
+      );
+      const labeled = [
+        { query: "automobile", relevant: "car" },
+        { query: "fruit", relevant: "fruit" },
+        { query: "locomotive", relevant: "rail" },
+      ];
+      let relevantAtOne = 0;
+      for (const item of labeled) {
+        const result = await search.search(item.query, 1);
+        if (result.items[0]?.messageId === item.relevant) relevantAtOne += 1;
+      }
+      expect(relevantAtOne / labeled.length).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("local HTTP adapter parses indexed OpenAI-compatible vectors and rejects malformed output", async () => {
+    const backend = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:11434",
+      async (input, init) => {
+        expect(String(input)).toBe("http://127.0.0.1:11434/v1/embeddings");
+        expect(init?.redirect).toBe("error");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          model: "model-v1",
+          input: ["one", "two"],
+        });
+        return new Response(
+          JSON.stringify({
+            data: [
+              { index: 1, embedding: [0, 1] },
+              { index: 0, embedding: [1, 0] },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    );
+    expect(await backend.embed(["one", "two"])).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    const malformed = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:1",
+      async () =>
+        new Response(JSON.stringify({ data: [{ index: 0, embedding: [Number.NaN] }] }), {
+          status: 200,
+        }),
+    );
+    await expect(malformed.embed(["bad"])).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+});

@@ -1059,13 +1059,22 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 
 ### Initial slice
 
-- Added the `semantic_search` MCP tool with input validation, read-only
-  annotations, and a structured `UNSUPPORTED` response when no local embedding
-  backend and vector index are configured. The error points callers to
-  `search_messages`; no lexical result is mislabeled as semantic.
+- Added a `semantic_search` MCP tool with input validation and an optional
+  OpenAI-compatible `/v1/embeddings` HTTP adapter. The endpoint must be numeric
+  loopback HTTP (`127.0.0.1` or `::1`), rejects redirects, uses a 15-second
+  timeout and 20 MiB response bound, and sends message text only to that
+  explicitly configured local service. With no endpoint configured, the tool
+  returns structured `UNSUPPORTED` and points to `search_messages`.
+- Added migration 8 and a replaceable `VectorIndex` interface with a SQLite
+  implementation keyed by account, message/participant, and model. Searches
+  lazily index up to 5,000 eligible local ordinary-text rows in batches of 32;
+  text hashes refresh embeddings after edits, message tombstones delete indexed
+  vectors, and results are cosine-ranked and bounded. `search_messages` is
+  unchanged and remains available with semantic search disabled.
 - MCP integration test invokes the tool and checks the error code and backend
   state. `bun test tests/integration/mcp-handshake.test.ts` passed (1 test,
-  78 assertions); full `bun test` passed (199 passed, 1 skipped, 0 failed).
+  78 assertions); full suite (including migration, semantic, and configuration
+  cases) passed: 203 passed, 1 skipped, 0 failed.
   `bun run typecheck`, `bun run lint`, `bun run smoke:mcp`, and
   `git diff --check` also passed.
 - The repository's exclusive local lock continues to enforce a single owner;
@@ -1075,15 +1084,21 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   second lock owner conflicts while the first holds the lock, release permits
   acquisition, and malformed locks are not removed; this does not verify
   concurrent MCP frontend isolation or end-to-end clean shutdown.
+- Added unit tests for embedding response ordering/malformed data, private
+  loopback-only configuration, ranking, edit refresh and tombstone removal.
+  A three-query labeled fixture test records recall@1 of 1.0 against a
+  deterministic fake backend; it tests ranking/index mechanics, **not** the
+  quality of any real embedding model.
 
 ### Remaining acceptance work
 
-- Implement an explicitly configured local-only embedding backend and
-  replaceable vector index; keep lexical search available when disabled.
-- Index eligible ordinary text/transcripts with transactional edit/delete
-  consistency, coverage and model/version metadata; report partial sync.
-- Evaluate semantic retrieval against a labeled query set and test disabled,
-  timeout, malformed-vector, migration, and deletion behavior.
+- Test against at least one real local embedding model using a reviewed,
+  representative labeled query set and record actual retrieval metrics.
+- Add transcript indexing, query filters/pagination, backend identity/version
+  provenance and explicit stale-model cleanup. Current index covers ordinary
+  message text only; vectors for older models remain stored but are not mixed.
+- Test migration upgrade from existing populated databases, large/partial
+  corpora, timeout and cancellation behavior, and local backend clean shutdown.
 - Decide/implement private local IPC owner/frontend architecture only if
   concurrent clients are required; otherwise document and test exclusive
   single-client operation and clean shutdown.

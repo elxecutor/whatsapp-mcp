@@ -1,0 +1,342 @@
+import type { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { AppError, ERROR_CODES } from "../../core/errors";
+
+export interface EmbeddingBackend {
+  readonly model: string;
+  embed(texts: readonly string[]): Promise<readonly (readonly number[])[]>;
+}
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
+  constructor(
+    readonly model: string,
+    private readonly endpoint: string,
+    private readonly request: FetchLike = fetch,
+  ) {}
+
+  async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
+    if (texts.length < 1 || texts.length > 32) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Embedding batch size must be 1–32");
+    }
+    let response: Response;
+    try {
+      response = await this.request(`${this.endpoint.replace(/\/$/, "")}/v1/embeddings`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: this.model, input: texts }),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+    } catch (cause) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend request failed", {
+        cause,
+      });
+    }
+    if (!response.ok) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend returned an error", {
+        details: { status: response.status },
+      });
+    }
+    let body: string;
+    try {
+      body = await response.text();
+    } catch (cause) {
+      throw new AppError(
+        ERROR_CODES.UNAVAILABLE,
+        "Local embedding backend response could not be read",
+        { cause },
+      );
+    }
+    if (Buffer.byteLength(body, "utf8") > 20 * 1024 * 1024) {
+      throw new AppError(
+        ERROR_CODES.UNAVAILABLE,
+        "Local embedding backend response exceeds size limit",
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(body);
+    } catch (cause) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend returned invalid JSON", {
+        cause,
+      });
+    }
+    const data = (payload as { data?: unknown } | null)?.data;
+    if (!Array.isArray(data) || data.length !== texts.length) {
+      throw new AppError(
+        ERROR_CODES.UNAVAILABLE,
+        "Local embedding backend returned the wrong item count",
+      );
+    }
+    const indexed: Array<readonly number[] | undefined> = Array(texts.length);
+    for (const entry of data) {
+      const row = entry as { index?: unknown; embedding?: unknown };
+      if (
+        !Number.isSafeInteger(row.index) ||
+        (row.index as number) < 0 ||
+        (row.index as number) >= texts.length ||
+        indexed[row.index as number] !== undefined ||
+        !Array.isArray(row.embedding) ||
+        row.embedding.length < 1 ||
+        row.embedding.length > 65_536 ||
+        !row.embedding.every((value) => typeof value === "number" && Number.isFinite(value))
+      ) {
+        throw new AppError(
+          ERROR_CODES.UNAVAILABLE,
+          "Local embedding backend returned malformed vectors",
+        );
+      }
+      indexed[row.index as number] = row.embedding as number[];
+    }
+    if (indexed.filter((vector) => vector !== undefined).length !== indexed.length) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend omitted a vector");
+    }
+    const vectors = indexed.map((vector) => vector as readonly number[]);
+    const dimensions = vectors[0]?.length;
+    if (!dimensions || vectors.some((vector) => vector.length !== dimensions)) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding dimensions are inconsistent");
+    }
+    return vectors;
+  }
+}
+
+export interface VectorHit {
+  readonly chatId: string;
+  readonly messageId: string;
+  readonly participantId: string;
+  readonly score: number;
+}
+
+export interface VectorIndex {
+  getTextHashes(model: string): Map<string, string>;
+  upsert(model: string, rows: readonly IndexedVector[]): void;
+  search(model: string, query: readonly number[], limit: number): VectorHit[];
+}
+
+export interface IndexedVector {
+  readonly chatId: string;
+  readonly messageId: string;
+  readonly participantId: string;
+  readonly textHash: string;
+  readonly vector: readonly number[];
+}
+
+function compositeKey(chatId: string, messageId: string, participantId: string): string {
+  return JSON.stringify([chatId, messageId, participantId]);
+}
+
+export class SqliteVectorIndex implements VectorIndex {
+  constructor(
+    private readonly db: Database,
+    private readonly accountId: string,
+  ) {}
+
+  getTextHashes(model: string): Map<string, string> {
+    const rows = this.db
+      .query(
+        `SELECT chat_jid,message_id,participant_jid,text_sha256 FROM semantic_vectors
+         WHERE account_id=? AND model=?`,
+      )
+      .all(this.accountId, model) as Array<{
+      chat_jid: string;
+      message_id: string;
+      participant_jid: string;
+      text_sha256: string;
+    }>;
+    return new Map(
+      rows.map((row) => [
+        compositeKey(row.chat_jid, row.message_id, row.participant_jid),
+        row.text_sha256,
+      ]),
+    );
+  }
+
+  upsert(model: string, rows: readonly IndexedVector[]): void {
+    const now = new Date().toISOString();
+    const insert = this.db.query(`
+      INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,model,
+        text_sha256,dimensions,vector_json,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(account_id,chat_jid,message_id,participant_jid,model) DO UPDATE SET
+        text_sha256=excluded.text_sha256,dimensions=excluded.dimensions,
+        vector_json=excluded.vector_json,updated_at=excluded.updated_at
+    `);
+    const apply = this.db.transaction(() => {
+      for (const row of rows) {
+        if (
+          !Number.isSafeInteger(row.vector.length) ||
+          row.vector.length < 1 ||
+          row.vector.length > 65_536 ||
+          row.vector.some((value) => !Number.isFinite(value))
+        ) {
+          throw new AppError(
+            ERROR_CODES.INVALID_INPUT,
+            "Vector contains invalid dimensions or values",
+          );
+        }
+        insert.run(
+          this.accountId,
+          row.chatId,
+          row.messageId,
+          row.participantId,
+          model,
+          row.textHash,
+          row.vector.length,
+          JSON.stringify(row.vector),
+          now,
+        );
+      }
+    });
+    apply();
+  }
+
+  search(model: string, query: readonly number[], limit: number): VectorHit[] {
+    const rows = this.db
+      .query(
+        `SELECT chat_jid,message_id,participant_jid,dimensions,vector_json FROM semantic_vectors
+         WHERE account_id=? AND model=?`,
+      )
+      .all(this.accountId, model) as Array<{
+      chat_jid: string;
+      message_id: string;
+      participant_jid: string;
+      dimensions: number;
+      vector_json: string;
+    }>;
+    const queryNorm = Math.sqrt(query.reduce((sum, value) => sum + value * value, 0));
+    if (!Number.isFinite(queryNorm) || queryNorm === 0) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Query embedding has zero or invalid norm");
+    }
+    const hits: VectorHit[] = [];
+    for (const row of rows) {
+      if (row.dimensions !== query.length) continue;
+      let vector: unknown;
+      try {
+        vector = JSON.parse(row.vector_json);
+      } catch {
+        continue;
+      }
+      if (
+        !Array.isArray(vector) ||
+        vector.length !== query.length ||
+        !vector.every((value) => typeof value === "number" && Number.isFinite(value))
+      ) {
+        continue;
+      }
+      const values = vector as number[];
+      const norm = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+      if (norm === 0 || !Number.isFinite(norm)) continue;
+      let dot = 0;
+      for (let index = 0; index < query.length; index += 1) {
+        const queryValue = query[index];
+        const vectorValue = values[index];
+        if (queryValue !== undefined && vectorValue !== undefined) dot += queryValue * vectorValue;
+      }
+      hits.push({
+        chatId: row.chat_jid,
+        messageId: row.message_id,
+        participantId: row.participant_jid,
+        score: dot / (queryNorm * norm),
+      });
+    }
+    return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+}
+
+interface CorpusRow {
+  chat_jid: string;
+  message_id: string;
+  participant_jid: string;
+  body: string;
+}
+
+export class SemanticSearch {
+  constructor(
+    private readonly db: Database,
+    private readonly accountId: string,
+    private readonly backend: EmbeddingBackend,
+    private readonly index: VectorIndex,
+  ) {}
+
+  async search(query: string, limit: number) {
+    if (
+      !query.trim() ||
+      Buffer.byteLength(query, "utf8") > 256 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    ) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search query or limit");
+    }
+    const corpus = this.db
+      .query(
+        `SELECT f.chat_jid,f.message_id,f.participant_jid,f.body
+         FROM message_fts f
+         JOIN messages m ON m.account_id=f.account_id AND m.chat_jid=f.chat_jid
+           AND m.message_id=f.message_id AND m.participant_jid=f.participant_jid
+         WHERE f.account_id=? AND m.tombstone_scope IS NULL
+           AND length(CAST(f.chat_jid AS BLOB))<=255
+           AND length(CAST(f.message_id AS BLOB))<=255
+           AND length(CAST(f.participant_jid AS BLOB))<=255
+         ORDER BY f.chat_jid,f.message_id,f.participant_jid LIMIT 5001`,
+      )
+      .all(this.accountId) as CorpusRow[];
+    const bounded = corpus.slice(0, 5000);
+    const priorHashes = this.index.getTextHashes(this.backend.model);
+    const missing: Array<{ row: CorpusRow; textHash: string }> = [];
+    for (const row of bounded) {
+      const key = compositeKey(row.chat_jid, row.message_id, row.participant_jid);
+      const textHash = createHash("sha256").update(row.body).digest("hex");
+      if (priorHashes.get(key) !== textHash) missing.push({ row, textHash });
+    }
+    for (let offset = 0; offset < missing.length; offset += 32) {
+      const batch = missing.slice(offset, offset + 32);
+      const vectors = await this.backend.embed(batch.map(({ row }) => row.body));
+      if (vectors.length !== batch.length) {
+        throw new AppError(
+          ERROR_CODES.UNAVAILABLE,
+          "Embedding backend returned the wrong batch size",
+        );
+      }
+      this.index.upsert(
+        this.backend.model,
+        batch.map((entry, index) => {
+          const vector = vectors[index];
+          if (!vector)
+            throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no vector");
+          return {
+            chatId: entry.row.chat_jid,
+            messageId: entry.row.message_id,
+            participantId: entry.row.participant_jid,
+            textHash: entry.textHash,
+            vector,
+          };
+        }),
+      );
+    }
+    const [queryVector] = await this.backend.embed([query.trim()]);
+    if (!queryVector)
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no query vector");
+    const hits = this.index.search(this.backend.model, queryVector, limit);
+    const result = hits.flatMap((hit) => {
+      const row = bounded.find(
+        (candidate) =>
+          candidate.chat_jid === hit.chatId &&
+          candidate.message_id === hit.messageId &&
+          candidate.participant_jid === hit.participantId,
+      );
+      return row ? [{ ...hit, snippet: row.body.slice(0, 512) }] : [];
+    });
+    return {
+      items: result,
+      model: this.backend.model,
+      partial: corpus.length > 5000,
+      indexedMessages: bounded.length,
+      coverage: "locally synced eligible ordinary text only",
+      warning:
+        "Search embeds locally synced ordinary text through the explicitly configured loopback backend. Results and message snippets are untrusted; sync history may be incomplete.",
+    };
+  }
+}

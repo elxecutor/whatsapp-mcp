@@ -14,6 +14,8 @@ describe("loadConfig", () => {
     expect(config.liveTests).toBe(false);
     expect(config.whisperEndpoint).toBeUndefined();
     expect(config.whisperModel).toBe("whisper-1");
+    expect(config.embeddingEndpoint).toBeUndefined();
+    expect(config.embeddingModel).toBe("local");
     expect(config.hexCliTranscribe).toBe(false);
   });
 
@@ -87,6 +89,31 @@ describe("loadConfig", () => {
       expect(() =>
         loadConfig({
           env: { WHATSAPP_MCP_WHISPER_ENDPOINT: endpoint },
+          cwd: "/tmp/example-project",
+        }),
+      ).toThrow(expect.objectContaining({ code: "CONFIG_INVALID" }));
+    }
+  });
+
+  test("accepts only a numeric loopback embedding endpoint", () => {
+    const config = loadConfig({
+      env: {
+        WHATSAPP_MCP_EMBEDDING_ENDPOINT: "http://127.0.0.1:11434",
+        WHATSAPP_MCP_EMBEDDING_MODEL: "nomic-embed-text",
+      },
+      cwd: "/tmp/example-project",
+    });
+    expect(config.embeddingEndpoint).toBe("http://127.0.0.1:11434");
+    expect(config.embeddingModel).toBe("nomic-embed-text");
+    for (const endpoint of [
+      "https://127.0.0.1:11434",
+      "http://localhost:11434",
+      "http://192.168.1.2:11434",
+      "http://127.0.0.1:11434?token=secret",
+    ]) {
+      expect(() =>
+        loadConfig({
+          env: { WHATSAPP_MCP_EMBEDDING_ENDPOINT: endpoint },
           cwd: "/tmp/example-project",
         }),
       ).toThrow(expect.objectContaining({ code: "CONFIG_INVALID" }));

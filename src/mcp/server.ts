@@ -90,7 +90,14 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerChatMutations(server, chatMutations);
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
-    registerMessageSearch(server, deps.repository, deps.config.maxPageSize);
+    registerMessageSearch(
+      server,
+      deps.repository,
+      deps.config.maxPageSize,
+      deps.config.embeddingEndpoint
+        ? { endpoint: deps.config.embeddingEndpoint, model: deps.config.embeddingModel }
+        : undefined,
+    );
     registerMediaReads(
       server,
       deps.repository,

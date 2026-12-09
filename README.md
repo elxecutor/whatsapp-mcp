@@ -40,12 +40,24 @@ SQLite FTS5.
 > account. The sender's own My Status did not show the text status; cause is
 > unknown and documented as a limitation. Reply/delete/viewer capabilities
 > remain unsupported.
-> Milestone 8 is in progress: `semantic_search` reports `UNSUPPORTED` until a
-> local embedding backend and vector index exist; lexical `search_messages`
-> remains available. The exclusive owner lock permits one MCP process/client
-> at a time—concurrent frontends and local IPC are not implemented.
+> Milestone 8 is in progress: `semantic_search` uses an optional local
+> embeddings endpoint and SQLite vector index; with no endpoint configured it
+> reports `UNSUPPORTED`. Lexical `search_messages` remains available. The
+> exclusive owner lock permits one MCP process/client at a time—concurrent
+> frontends and local IPC are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
+
+Semantic search is opt-in. Set `WHATSAPP_MCP_EMBEDDING_ENDPOINT` to a local
+OpenAI-compatible embeddings server base URL (for example,
+`http://127.0.0.1:11434`) and `WHATSAPP_MCP_EMBEDDING_MODEL` to its model ID.
+Only numeric loopback HTTP endpoints are accepted; redirects are rejected.
+The first query may embed up to 5,000 synced ordinary-text messages, in batches
+of 32, and stores vectors in the local SQLite database. Message text is sent
+only to the configured loopback endpoint by this application; verify that the
+local service itself does not forward data externally. Model quality has not
+been evaluated with a real model. See `.env.example` and
+`docs/milestones.md` for scope and limits.
 
 Milestone 5 media transfer verification is complete for supported formats;
 document extraction remains offline-tested, while optional `analyze_media` is
