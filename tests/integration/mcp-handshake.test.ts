@@ -129,6 +129,25 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
 
+      const statusList = await client.callTool({ name: "list_statuses", arguments: {} });
+      const statusListText = (statusList as { content?: Array<{ type: string; text?: string }> })
+        .content?.[0]?.text;
+      expect(JSON.parse(statusListText ?? "{}")).toMatchObject({
+        ok: true,
+        data: { items: [], partial: true },
+      });
+      const unsupportedStatusViewers = await client.callTool({
+        name: "list_status_viewers",
+        arguments: { messageId: "status-fixture" },
+      });
+      const unsupportedStatusText = (
+        unsupportedStatusViewers as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0]?.text;
+      expect(JSON.parse(unsupportedStatusText ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "UNSUPPORTED" },
+      });
+
       const transcriptionResult = await client.callTool({
         name: "transcribe_voice_note",
         arguments: {

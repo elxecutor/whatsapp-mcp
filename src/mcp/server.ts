@@ -13,6 +13,7 @@ import { registerMediaReads } from "../modules/media/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
 import { registerMessageSearch } from "../modules/search/tools";
+import { registerStatusTools } from "../modules/status/tools";
 import { registerVoiceNoteTools } from "../modules/voice/tools";
 import type { WhatsAppRepository } from "../storage/repository";
 import { SERVER_NAME, SERVER_VERSION } from "../version";
@@ -96,6 +97,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.config.whisperModel,
       deps.config.hexCliTranscribe,
     );
+    registerStatusTools(server, deps.repository, deps.config.maxPageSize);
   }
 
   return server;

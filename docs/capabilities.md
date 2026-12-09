@@ -110,14 +110,14 @@ Status legend for **Upstream**:
 
 ## Status (Milestone 7)
 
-| Operation                 | Upstream mechanism                                                                      | Upstream    | Implementation   | Live verification | Notes                                                                                          |
-| ------------------------- | --------------------------------------------------------------------------------------- | ----------- | ---------------- | ----------------- | ---------------------------------------------------------------------------------------------- |
-| `list_statuses`           | Incoming `status@broadcast` messages via `messages.upsert`; history sync                | Partial     | not started (M7) | None              | No full status-feed fetch API; cached incoming status only.                                    |
-| `get_status`              | Local cached status message                                                             | Partial     | not started (M7) | None              | Respect expiry and audience metadata where available.                                          |
-| `prepare_publish_status`  | `sendMessage('status@broadcast', content, { statusJidList })`; text/image/video content | Partial     | not started (M7) | None              | Caller must supply audience JIDs; no audience-resolution helper found. Never broaden silently. |
-| `prepare_reply_to_status` | No dedicated API; send a quoted direct message to the status author                     | Partial     | not started (M7) | None              | Requires live verification; no automatic read receipt.                                         |
-| `prepare_delete_status`   | Generic revoke (`{ delete: key }`) may apply to `status@broadcast`                      | Unknown     | not started (M7) | None              | Not documented for status; verify live or return `UNSUPPORTED`.                                |
-| `list_status_viewers`     | No viewer API found in Baileys 7.1.1                                                    | Unsupported | not started (M7) | None              | Must return `UNSUPPORTED`; do not fabricate viewers.                                           |
+| Operation                 | Upstream mechanism                                                                      | Upstream    | Implementation                   | Live verification | Notes                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------- | ----------- | -------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------- |
+| `list_statuses`           | Incoming `status@broadcast` messages via `messages.upsert`; history sync                | Partial     | implemented; offline tested (M7) | No live test      | Cached-only; bounded page/cursor; filters tombstones and 24-hour expiry; audience unknown.     |
+| `get_status`              | Local cached status message                                                             | Partial     | implemented; offline tested (M7) | No live test      | Exact message/author IDs; filters tombstones and 24-hour expiry; content is untrusted.         |
+| `prepare_publish_status`  | `sendMessage('status@broadcast', content, { statusJidList })`; text/image/video content | Partial     | not started (M7)                 | None              | Caller must supply audience JIDs; no audience-resolution helper found. Never broaden silently. |
+| `prepare_reply_to_status` | No dedicated API; send a quoted direct message to the status author                     | Partial     | explicit `UNSUPPORTED` tool (M7) | None              | No verified status-reply mechanism; never substitutes an ordinary DM.                          |
+| `prepare_delete_status`   | Generic revoke (`{ delete: key }`) may apply to `status@broadcast`                      | Unknown     | explicit `UNSUPPORTED` tool (M7) | None              | Status revoke semantics unverified; no deletion is attempted.                                  |
+| `list_status_viewers`     | No viewer API found in Baileys 7.1.1                                                    | Unsupported | explicit `UNSUPPORTED` tool (M7) | None              | Does not confuse unrelated `fetchStatus` USync protocol with story viewers.                    |
 
 ## Semantic search (Milestone 8)
 

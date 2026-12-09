@@ -939,9 +939,51 @@ and protocol-level delivery acknowledgment was not observed.
 
 ---
 
-## Milestone 7 — P1: status management — **not started**
+## Milestone 7 — P1: status management — **in progress**
 
 Dependencies: Milestones 1–2.
+
+### Initial plan
+
+1. Add cached-only `list_statuses` and `get_status` with explicit partial
+   coverage, exact author/message IDs, and expiry filtering.
+2. Add `prepare_publish_status` for supported text/image/video with explicit
+   recipient audience JIDs and the trusted single-use approval gate.
+3. Determine reply/delete support from the pinned API and authorized live
+   evidence; return structured `UNSUPPORTED` rather than infer semantics.
+4. Do not expose `list_status_viewers` unless an upstream viewer API is verified.
+5. Test offline, then run only individually approved live operations in a
+   dedicated test account/audience.
+
+### Initial implementation and upstream evidence (2026-12-09)
+
+Pinned dependency is Baileys 7.1.1 (`package.json`/`bun.lock`). In its installed
+upstream package, `messages-recv.js` routes incoming `CB:status` stanzas through
+the ordinary message handler as `status@broadcast`; `Defaults/index.js`
+defines `STATUS_EXPIRY_SECONDS = 24 * 60 * 60`. `messages-send.js` recognizes
+`status@broadcast` and adds explicitly supplied `statusJidList` recipients to
+the encryption participant list. The exported `MiscMessageGenerationOptions`
+type declares `statusJidList?: string[]`. This supports cached reads and an
+explicit-audience publish path; it does not provide a full story-feed fetch.
+The `fetchStatus` method in `Socket/chats.js` is a USync status protocol and is
+not a story-viewer API. No status-reply helper, status-specific delete contract,
+or viewer list API was found in the pinned package, so those remain unsupported
+until independent evidence exists.
+
+Implemented and tested the cached-only list/get operations. They read only
+`status@broadcast` rows already ingested through message events, enforce the
+24-hour expiry, omit tombstones and implausibly future-dated items, use stable
+existing message cursors, bound text previews, return only exact cached author
+IDs, and disclose unknown audience/partial coverage. Added structured
+`UNSUPPORTED` responses for reply, delete and viewer operations. No status is
+fetched, marked viewed, published or deleted by this slice.
+
+Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
+pagination, author binding, expiry and text/image/video metadata. The MCP
+handshake exercises `list_statuses` and verifies `list_status_viewers` returns
+`UNSUPPORTED`. Full offline suite: 192 passed, 1 opt-in test skipped (1,090
+assertions across 43 files); typecheck, lint, MCP smoke and `git diff --check`
+passed. Live status tests have not run.
 
 Gate: verify pinned Baileys capabilities; authorized test-account status
 publish/retrieve/delete/reply and viewer access individually where supported.

@@ -27,15 +27,14 @@ SQLite FTS5.
 > user confirmed PNG, MP4, PDF, the corrected Ogg send, and the JPEG send
 > appeared. Incoming
 > PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
-> and PDF downloads were also verified and removed. Milestone 6 has started:
-> voice-note listing and bounded download tools are implemented and offline
-> tested. Local transcription is implemented but disabled until either a
-> numeric loopback Whisper-compatible endpoint is configured or Hex CLI
-> transcription is explicitly enabled. The installed Hex model is Parakeet,
-> not Whisper. Summary/translation are
-> client-assisted disclosure tools only (they do not invoke a model), and Ogg
-> voice-note sending uses the trusted single-use CLI approval flow. Status tools
-> are not implemented.
+> and PDF downloads were also verified and removed. Milestone 6 voice notes are
+> verified, including an approved live PTT round trip. Local transcription is
+> explicitly enabled through Hex CLI in this project's OpenCode configuration;
+> the installed model is Parakeet, not Whisper. Summary/translation are
+> client-assisted disclosure tools only (they do not invoke a model). Milestone
+> 7 is in progress: cached, unexpired status listing/retrieval is available;
+> publishing remains under implementation and requires exact audience review
+> plus trusted approval. Reply/delete/viewer capabilities remain unsupported.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
