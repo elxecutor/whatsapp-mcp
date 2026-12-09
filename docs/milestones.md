@@ -132,8 +132,9 @@ Dependencies: Milestone 0.
   account/chat/message/participant; replays do not resurrect tombstones.
 - CLI: `status`, `link`, `unlink`, `purge`; QR is rendered only in the local
   interactive `link` terminal, not MCP stdout/logs. Non-TTY linking is refused
-  so QR data cannot be redirected into logs. Unlink requires confirmed server
-  logout before deleting credentials; offline failure retains credentials.
+  so QR data cannot be redirected into logs. Unlink requests remote removal and
+  requires trusted user confirmation in Linked Devices before deleting credentials;
+  request failure, offline state or unconfirmed removal retains credentials.
 - MCP read-only `connection_status` tool with identity and history coverage;
   MCP starts a connection only when credentials are already present.
 - Tests use an injected fake socket; no network or WhatsApp mutations are used.
@@ -187,8 +188,20 @@ Using the user-authorized test account on 2026-12-08:
   itself is stored locally in the plaintext SQLite database, consistent with
   configured ingestion.
 - The app sent no messages.
-- Live remote unlink/logout has **not** been tested; it is a destructive
-  account-side action and needs separate explicit approval.
+- A user-authorized live unlink sent the logout request and the CLI reported
+  local credential removal. A read-only database check found zero credential
+  and signal-key rows and `logged_out` state. The CLI then exited with a
+  late-event/closed-database exception. Remote removal has not yet been
+  independently confirmed in Linked Devices, and relinking is pending.
+
+Shutdown remediation: socket events are now ignored after stop/unlink or socket
+replacement, preventing late callbacks from touching a closed database or
+restoring credentials. The pinned Baileys `logout` implementation sends a
+remove-device node but does not await server acknowledgment; future unlink
+therefore requires the user to verify device removal in Linked Devices before
+local auth is deleted. Failure or declined confirmation retains credentials.
+Offline verification: `bun run typecheck`, `bun run lint`, `bun test` (146 passed,
+857 assertions), `bun run smoke:mcp` and `git diff --check` passed.
 
 **Security incident/remediation:** the first pairing attempt used Baileys'
 default logger, which wrote raw protocol diagnostics—including ephemeral

@@ -173,20 +173,30 @@ async function main(): Promise<void> {
         try {
           const state = await lifecycle.waitForState(["open", "logged_out", "error"], 30_000);
           if (state === "open") {
-            await lifecycle.unlink();
-            console.log("WhatsApp logout requested and local credentials removed.");
+            await lifecycle.unlink(() =>
+              askConfirmation(
+                "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",
+                false,
+              ),
+            );
+            console.log("Remote removal confirmed by user; local credentials removed.");
           } else if (state === "logged_out") {
-            await lifecycle.unlink();
-            console.log("Session was already logged out; local credentials removed.");
+            await lifecycle.unlink(() =>
+              askConfirmation(
+                "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",
+                false,
+              ),
+            );
+            console.log("Remote removal confirmed by user; local credentials removed.");
           } else {
             console.error(
               "Could not connect to WhatsApp. Local credentials were retained; retry while online or remove the device from WhatsApp → Linked devices.",
             );
             process.exitCode = 1;
           }
-        } catch (error) {
+        } catch {
           console.error(
-            `Could not confirm a server-side logout (${error instanceof Error ? error.message : "timeout"}). Local credentials were retained.`,
+            "Could not confirm device removal. Local credentials were retained; inspect WhatsApp Linked Devices.",
           );
           process.exitCode = 1;
         } finally {

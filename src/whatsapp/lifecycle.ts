@@ -209,21 +209,48 @@ export class WhatsAppLifecycle {
   }
 
   #bindEvents(socket: SocketAdapter): void {
-    socket.ev.on("connection.update", (value) => this.#onConnectionUpdate(value));
-    socket.ev.on("creds.update", () => {
-      if (this.#auth) persistAuthCreds(this.#options.repository, this.#auth.creds);
+    // Event buffers can flush after end/logout or after a replacement socket
+    // exists. Never let stale events access a closed DB or resurrect auth.
+    const active = () => this.#started && !this.#stopping && this.#socket === socket;
+    socket.ev.on("connection.update", (value) => {
+      if (active()) this.#onConnectionUpdate(value);
     });
-    socket.ev.on("messaging-history.set", (data) => this.#ingestion.history(data));
-    socket.ev.on("messaging-history.status", (data) => this.#ingestion.historyStatus(data));
-    socket.ev.on("chats.upsert", (data) => this.#ingestion.chatsUpsert(data));
-    socket.ev.on("chats.update", (data) => this.#ingestion.chatsUpdate(data));
-    socket.ev.on("chats.delete", (data) => this.#ingestion.chatsDelete(data));
-    socket.ev.on("contacts.upsert", (data) => this.#ingestion.contactsUpsert(data));
-    socket.ev.on("contacts.update", (data) => this.#ingestion.contactsUpdate(data));
-    socket.ev.on("messages.upsert", (data) => this.#ingestion.messagesUpsert(data));
-    socket.ev.on("messages.update", (data) => this.#ingestion.messagesUpdate(data));
-    socket.ev.on("messages.delete", (data) => this.#ingestion.messagesDelete(data));
-    socket.ev.on("message-receipt.update", (data) => this.#ingestion.receipts(data));
+    socket.ev.on("creds.update", () => {
+      if (active() && this.#auth) persistAuthCreds(this.#options.repository, this.#auth.creds);
+    });
+    socket.ev.on("messaging-history.set", (data) => {
+      if (active()) this.#ingestion.history(data);
+    });
+    socket.ev.on("messaging-history.status", (data) => {
+      if (active()) this.#ingestion.historyStatus(data);
+    });
+    socket.ev.on("chats.upsert", (data) => {
+      if (active()) this.#ingestion.chatsUpsert(data);
+    });
+    socket.ev.on("chats.update", (data) => {
+      if (active()) this.#ingestion.chatsUpdate(data);
+    });
+    socket.ev.on("chats.delete", (data) => {
+      if (active()) this.#ingestion.chatsDelete(data);
+    });
+    socket.ev.on("contacts.upsert", (data) => {
+      if (active()) this.#ingestion.contactsUpsert(data);
+    });
+    socket.ev.on("contacts.update", (data) => {
+      if (active()) this.#ingestion.contactsUpdate(data);
+    });
+    socket.ev.on("messages.upsert", (data) => {
+      if (active()) this.#ingestion.messagesUpsert(data);
+    });
+    socket.ev.on("messages.update", (data) => {
+      if (active()) this.#ingestion.messagesUpdate(data);
+    });
+    socket.ev.on("messages.delete", (data) => {
+      if (active()) this.#ingestion.messagesDelete(data);
+    });
+    socket.ev.on("message-receipt.update", (data) => {
+      if (active()) this.#ingestion.receipts(data);
+    });
   }
 
   #onConnectionUpdate(update: Record<string, unknown>): void {
@@ -320,19 +347,37 @@ export class WhatsAppLifecycle {
     }
   }
 
-  async unlink(): Promise<void> {
+  async unlink(confirmRemoteLogout: () => Promise<boolean>): Promise<void> {
     const acquiredHere = !this.#started;
     if (acquiredHere) await this.#lock.acquire();
     this.#stopping = true;
     try {
-      if (this.#socket) await this.#socket.logout();
-    } finally {
-      this.#socket = undefined;
-      this.#options.repository.clearSignalKeys();
+      const state = this.#options.repository.getConnectionState();
+      if (state !== "logged_out") {
+        if (!this.#socket || state !== "open") {
+          throw new AppError(ERROR_CODES.UNAVAILABLE, "Cannot confirm logout while disconnected");
+        }
+        await this.#socket.logout();
+      }
+      // Baileys logout() sends a node but does not await a server response.
+      // A trusted interactive user must verify the companion device was removed.
+      if (!(await confirmRemoteLogout())) {
+        throw new AppError(
+          ERROR_CODES.UNAVAILABLE,
+          "Remote logout was not confirmed; local credentials were retained",
+        );
+      }
       this.#options.repository.db
-        .query("DELETE FROM auth_creds WHERE account_id=?")
-        .run(this.#options.accountId);
-      this.#options.repository.setConnectionState("logged_out");
+        .transaction(() => {
+          this.#options.repository.clearSignalKeys();
+          this.#options.repository.db
+            .query("DELETE FROM auth_creds WHERE account_id=?")
+            .run(this.#options.accountId);
+          this.#options.repository.setConnectionState("logged_out");
+        })
+        .immediate();
+      this.#socket = undefined;
+    } finally {
       if (acquiredHere) await this.#lock.release();
     }
   }
