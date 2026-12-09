@@ -885,12 +885,22 @@ At the time of the initial probe the WhatsApp MCP connection was `error`
 (disconnect code 408). After the user asked to restore it, the configured MCP
 server was disconnected/reconnected; read-only status now reports `open` with
 stored credentials. `list_voice_notes` for the existing test group returns no
-locally indexed PTT items (`partial: true`), so a real incoming voice-note
-sample is still needed. No live voice-note receive/download/transcription/send
-test has yet been performed. The live receive/download/transcription gate needs
-a voice note sent to this account from an authorized secondary account/test
-recipient. The live approved-send gate requires the user to approve the
-prepared action in the trusted local CLI. Mocks do not satisfy those gates.
+locally indexed PTT items in its first probe (`partial: true`). After the user
+confirmed a voice note was sent, a fresh account-wide list showed a new incoming
+PTT note in the test group (2026-12-09 19:26 UTC, declared 7,947 bytes). The
+live `download_voice_note` tool downloaded it successfully as an Ogg file. The
+downloaded bytes were passed to the actual local `HexCliTranscriber` with Hex's
+verified Parakeet model, which recognized “Afar, what do you do for a living?”
+The temporary downloaded `.bin` was removed in a `finally` cleanup. This
+verifies receive/list, WhatsApp media download and real local transcription on
+live WhatsApp audio. However, the running OpenCode MCP tool host has
+`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE` disabled: calling its `transcribe_voice_note`
+returned `UNSUPPORTED` before downloading. Thus the live sample was transcribed
+through the same real adapter directly, not end-to-end through that MCP tool,
+and transcript DB persistence/FTS on live content remains unverified. Enabling
+the Hex opt-in in the MCP server's environment and reconnecting it is needed to
+close that integration gate. The live approved-send gate still requires user
+approval of the prepared action in the trusted local CLI.
 
 `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
 result provenance is labelled `hex-cli-local`. It does not expose a network
