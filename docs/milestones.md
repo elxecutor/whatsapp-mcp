@@ -534,7 +534,18 @@ in-memory data only: 5,000 message records, 1,000 chat records, 5 warm-ups and
 50 queries at page size 20. On this environment, p50/p95 were 11.442/12.772 ms
 for 500 text matches, 12.456/13.416 ms for 500 attachment matches and
 2.203/2.812 ms for 100 conversation matches. These are not production latency
-guarantees and no live account database was searched in this validation.
+guarantees.
+
+Live read-only validation: before migration, a private mode-0600 SQLite backup
+passed `PRAGMA quick_check`. The linked account database migrated to schema 5
+and passed `quick_check`; at that point it contained 29,101 indexed messages,
+6,888 indexed attachments and 3,832 indexed conversation records. The controlled
+test message and test-group conversation were found through MCP; a document
+attachment result matched a subsequent source-message read without exposing a
+media key. Message pagination returned distinct results and an explicitly dated
+test message matched inclusive equal start/end timestamps. All three tools
+reported partial coverage. No message content, contact ID or group ID is
+recorded in this ledger, and no mutation was performed.
 
 Gate: deterministic fixtures verify combined filters, Unicode, date boundaries,
 updates/deletes, injection resistance and pagination; latency measured.

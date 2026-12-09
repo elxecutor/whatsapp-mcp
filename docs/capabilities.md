@@ -80,11 +80,11 @@ Status legend for **Upstream**:
 
 ## Lexical search (Milestone 4)
 
-| Operation              | Upstream mechanism                         | Upstream          | Implementation          | Live verification            | Notes                                                                     |
-| ---------------------- | ------------------------------------------ | ----------------- | ----------------------- | ---------------------------- | ------------------------------------------------------------------------- |
-| `search_messages`      | Local SQLite FTS5 (`bun:sqlite`)           | Supported locally | partial; offline tested | MCP fixture verified offline | Literal-phrase text only; bounded indexing and transactional edit/delete. |
-| `search_attachments`   | Local FTS5 over synced attachment metadata | Supported locally | partial; offline tested | MCP fixture verified offline | Direct filenames/captions only; no file download or extracted text.       |
-| `search_conversations` | Local FTS5 over chat/contact metadata      | Supported locally | partial; offline tested | MCP fixture verified offline | Exact local records; no identity merging.                                 |
+| Operation              | Upstream mechanism                         | Upstream          | Implementation          | Live verification                                           | Notes                                                                     |
+| ---------------------- | ------------------------------------------ | ----------------- | ----------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `search_messages`      | Local SQLite FTS5 (`bun:sqlite`)           | Supported locally | partial; offline tested | Controlled live records, pagination and exact time boundary | Literal-phrase text only; bounded indexing and transactional edit/delete. |
+| `search_attachments`   | Local FTS5 over synced attachment metadata | Supported locally | partial; offline tested | Live document result checked against source message         | Direct filenames/captions only; no file download or extracted text.       |
+| `search_conversations` | Local FTS5 over chat/contact metadata      | Supported locally | partial; offline tested | Live test-group chat found                                  | Exact local records; no identity merging.                                 |
 
 ## Media and documents (Milestone 5)
 

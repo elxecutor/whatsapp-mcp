@@ -73,6 +73,8 @@ document contents, and excludes explicitly marked view-once/disappearing media.
 `search_conversations` indexes locally synced chat/contact
 names and IDs without merging identity records. Both return partial-coverage
 warnings; attachment media type and chat-level unread filters are supported.
+All three search tools were also exercised read-only against the linked account;
+results remain limited to indexed, locally synced data.
 
 ## Requirements
 
