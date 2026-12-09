@@ -598,7 +598,7 @@ identity mapping remain partial or unsupported as described above.
 
 ---
 
-## Milestone 5 — P1: media and documents — **verified for documented scope**
+## Milestone 5 — P1: media and documents — **in progress (live gate incomplete)**
 
 Dependencies: Milestones 1–2.
 
@@ -613,10 +613,10 @@ does not establish content validity or original availability; view-once,
 disappearing, wrapped and oversized data may be excluded. Coverage is partial.
 Offline unit and MCP integration tests exercise pagination, account isolation,
 excluded messages, bounded output, secret withholding and invalid references.
-Live coverage is partial: one approved test PNG send was accepted upstream
+Live coverage is partial: one approved test PNG send was submitted upstream
 with a message ID, but delivery was not independently confirmed; one user-sent
-incoming image was downloaded successfully. Other media formats and larger
-files have not been live-tested.
+incoming JPEG was downloaded and locally verified. No other media formats or
+larger files have been live-tested.
 
 `download_media` downloads supported originals to opaque names in a private
 local directory. The 10 MiB and 30-second bounds apply to full downloads;
@@ -642,7 +642,8 @@ bytes once. Size is limited to 10 MiB and content signatures support JPEG, PNG,
 MP4, PDF and Ogg audio. Dispatch failure is ambiguous and cannot be retried
 with the consumed approval. Offline tests cover path confinement, symlinks,
 permissions, oversize/mismatched content, exact action binding, changed files,
-replay prevention and ambiguous dispatch. No live send has been performed.
+replay prevention and ambiguous dispatch. One approved image send has been
+performed; the result is submitted, not delivery-confirmed.
 Regression after adding the send tool: `bun run typecheck`, `bun run lint`,
 `bun test` (162 passed, 950 assertions), `bun run smoke:mcp` (handshake
 registered `prepare_send_media` and `execute_approved_action`) and
@@ -686,14 +687,27 @@ digests may be canonical base64 strings, not byte arrays. The downloader now
 strictly decodes either representation and rejects invalid/noncanonical base64;
 an offline regression test covers this live representation.
 
-Gate result: verified for the documented implementation. Offline regression:
-`bun run typecheck`, `bun run lint`, `bun test` (167 passed, 967 assertions),
-`bun run smoke:mcp` and `git diff --check` passed. `analyze_media` remains
-unsupported because no configured analysis backend/client is present; no
-claim of live verification is made for other formats.
+### Milestone 5 gate assessment
 
-Gate: fixture and authorized live send/download tests, file size limits,
-traversal and MIME mismatch rejection, cleanup and unavailable media handling.
+| Acceptance criterion                                | Evidence/status                                                                                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text and DOCX fixtures. Latest recorded run: 173 tests, 1,002 assertions.                                  |
+| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                              |
+| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                            |
+| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                              |
+| Authorized live download                            | Partial: one incoming JPEG original downloaded, signature/size/private mode verified, then removed. No live PNG, MP4, PDF, Ogg, or other-format download tested. |
+| Authorized live send                                | Partial: one locally approved PNG send returned `submitted` with a message ID; delivery/read was not independently confirmed. No other send format tested.       |
+| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation.             |
+| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                             |
+
+**Gate status: incomplete; milestone remains in progress.** Offline acceptance
+criteria are evidenced, but live media verification is limited to one JPEG
+download and one PNG send whose delivery is unknown. The implementation must
+not be described as fully live-verified. Continue only with separately
+authorized, explicitly scoped live tests; do not retry the prior ambiguous
+send. Current offline regression: `bun run typecheck`, `bun run lint`,
+`bun test` (173 passed, 1,002 assertions), `bun run smoke:mcp` and
+`git diff --check` pass.
 
 ---
 

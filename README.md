@@ -29,7 +29,8 @@ SQLite FTS5.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
-Milestone 5 is verified for its implemented, documented scope. `list_media` and `get_media_metadata` read
+Milestone 5 is in progress; its offline checks pass, but live verification is
+partial. `list_media` and `get_media_metadata` read
 bounded metadata from locally synced, safely indexed messages; metadata is
 sender-declared and may be incomplete. They do not download media or expose
 media keys or URLs. `download_media` fetches a supported original to the
@@ -47,7 +48,9 @@ to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. One locally CLI-approved test PNG
-was submitted live; delivery remains unknown. `extract_document_text` extracts
+was submitted live; delivery remains unknown. The live download covered JPEG
+only; other supported transfer formats have not been live-tested.
+`extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
 256 entries, 20 MiB total declared expansion, and 5 MiB for `word/document.xml`;
@@ -58,7 +61,9 @@ DOCX headers, footers, comments, embedded objects and other office formats are
 not extracted. Extracted text is untrusted input, may be incomplete, and is not
 a malware or safety scan. No document contents are sent to an external service.
 Semantic analysis is unavailable because no configured analysis backend is
-present; other live media formats were not verified.
+present. PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction has been tested offline only;
+the milestone gate is incomplete. See the acceptance assessment in
+[docs/milestones.md](docs/milestones.md).
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
