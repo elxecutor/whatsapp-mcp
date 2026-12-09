@@ -473,7 +473,9 @@ accepted; the local chat's mute-end field subsequently read null. WhatsApp UI
 confirmation followed: the user reported the chat was no longer muted. The
 timed mute's actual expiry remains unverified because it was unmuted early.
 A later separately approved short timed mute was submitted once and accepted;
-the expiry check is pending and no unmute was submitted for that request.
+the user later saw the chat unmuted after the requested end time, but did not
+check whether it was muted during that interval. The result is inconclusive:
+automatic expiry was not verified. No unmute was submitted for that request.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
