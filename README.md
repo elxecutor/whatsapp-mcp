@@ -29,8 +29,9 @@ SQLite FTS5.
 > PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
 > and PDF downloads were also verified and removed. Milestone 6 has started:
 > voice-note listing and bounded download tools are implemented and offline
-> tested; transcription, summaries/translations, and audio sending remain
-> unimplemented. Status tools are not implemented.
+> tested. Local transcription is implemented but disabled until a numeric
+> loopback Whisper-compatible endpoint is configured; summaries/translations
+> and audio sending remain unimplemented. Status tools are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 

@@ -86,7 +86,14 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.config.mediaDir,
       mediaMutations,
     );
-    registerVoiceNoteTools(server, deps.repository, deps.config.maxPageSize, deps.config.mediaDir);
+    registerVoiceNoteTools(
+      server,
+      deps.repository,
+      deps.config.maxPageSize,
+      deps.config.mediaDir,
+      deps.config.whisperEndpoint,
+      deps.config.whisperModel,
+    );
   }
 
   return server;

@@ -99,14 +99,14 @@ Status legend for **Upstream**:
 
 ## Voice notes (Milestone 6)
 
-| Operation               | Upstream mechanism                              | Upstream             | Implementation                   | Live verification | Notes                                                                         |
-| ----------------------- | ----------------------------------------------- | -------------------- | -------------------------------- | ----------------- | ----------------------------------------------------------------------------- |
-| `list_voice_notes`      | Local messages with `audioMessage.ptt === true` | Partial              | implemented; offline tested (M6) | None              | Account-scoped, paginated synced records only; ordinary audio excluded.       |
-| `download_voice_note`   | `downloadContentFromMessage(...)` for audio     | Partial              | implemented; offline tested (M6) | None              | PTT flag required; inherits media expiry, signature, size and timeout checks. |
-| `transcribe_voice_note` | Local Whisper-compatible backend via FFmpeg     | Unsupported upstream | not started (M6)                 | None              | Store language, model/version, message ID; no silent cloud calls.             |
-| `summarize_voice_note`  | MCP client or explicitly configured local model | Unsupported upstream | not started (M6)                 | None              | Distinguish client-side vs local-model path.                                  |
-| `translate_voice_note`  | MCP client or explicitly configured local model | Unsupported upstream | not started (M6)                 | None              | Same disclosure requirement.                                                  |
-| `prepare_send_audio`    | `sendMessage` with `audio` and `ptt: true`      | Supported            | not started (M6)                 | None              | FFmpeg conversion required; approval bound to file hash.                      |
+| Operation               | Upstream mechanism                                               | Upstream             | Implementation                   | Live verification          | Notes                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------- | -------------------- | -------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `list_voice_notes`      | Local messages with `audioMessage.ptt === true`                  | Partial              | implemented; offline tested (M6) | None                       | Account-scoped, paginated synced records only; ordinary audio excluded.                                    |
+| `download_voice_note`   | `downloadContentFromMessage(...)` for audio                      | Partial              | implemented; offline tested (M6) | None                       | PTT flag required; inherits media expiry, signature, size and timeout checks.                              |
+| `transcribe_voice_note` | FFmpeg normalization + loopback Whisper-compatible HTTP endpoint | Unsupported upstream | implemented; offline tested (M6) | No real backend configured | Missing-backend error; numeric loopback only; stores language/model/message ID and FTS-indexes transcript. |
+| `summarize_voice_note`  | MCP client or explicitly configured local model                  | Unsupported upstream | not started (M6)                 | None                       | Distinguish client-side vs local-model path.                                                               |
+| `translate_voice_note`  | MCP client or explicitly configured local model                  | Unsupported upstream | not started (M6)                 | None                       | Same disclosure requirement.                                                                               |
+| `prepare_send_audio`    | `sendMessage` with `audio` and `ptt: true`                       | Supported            | not started (M6)                 | None                       | FFmpeg conversion required; approval bound to file hash.                                                   |
 
 ## Status (Milestone 7)
 

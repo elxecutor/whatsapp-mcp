@@ -94,6 +94,29 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
 
+      const transcriptionResult = await client.callTool({
+        name: "transcribe_voice_note",
+        arguments: {
+          chatId: "123@s.whatsapp.net",
+          messageId: "does-not-exist",
+        },
+      });
+      const transcriptionBlock = (
+        transcriptionResult as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0];
+      expect(transcriptionBlock?.type).toBe("text");
+      if (
+        transcriptionBlock === undefined ||
+        transcriptionBlock.type !== "text" ||
+        transcriptionBlock.text === undefined
+      ) {
+        throw new Error("transcribe_voice_note returned no text content");
+      }
+      expect(JSON.parse(transcriptionBlock.text)).toMatchObject({
+        ok: false,
+        error: { code: "UNSUPPORTED" },
+      });
+
       expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "prepare_reply")).toBe(true);
@@ -114,6 +137,9 @@ describe("MCP stdio handshake", () => {
       }
       expect(
         listed.tools.find((tool) => tool.name === "download_voice_note")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
+      expect(
+        listed.tools.find((tool) => tool.name === "transcribe_voice_note")?.annotations,
       ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
       expect(
         listed.tools.find((tool) => tool.name === "download_media")?.annotations,

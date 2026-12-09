@@ -484,6 +484,48 @@ export const MIGRATIONS: readonly Migration[] = [
         FROM contacts WHERE length(CAST(jid AS BLOB))<=255;
     `,
   },
+  {
+    version: 7,
+    name: "local_voice_transcripts",
+    sql: `
+      CREATE TABLE voice_transcripts (
+        account_id TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '',
+        transcript TEXT NOT NULL CHECK(length(CAST(transcript AS BLOB))<=65536),
+        language TEXT,
+        model TEXT NOT NULL CHECK(length(CAST(model AS BLOB))<=128),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,chat_jid,message_id,participant_jid),
+        FOREIGN KEY(account_id,chat_jid,message_id,participant_jid)
+          REFERENCES messages(account_id,chat_jid,message_id,participant_jid) ON DELETE CASCADE
+      );
+      CREATE VIRTUAL TABLE voice_transcript_fts USING fts5(
+        account_id UNINDEXED,chat_jid UNINDEXED,message_id UNINDEXED,
+        participant_jid UNINDEXED,transcript,tokenize='unicode61'
+      );
+      CREATE TRIGGER voice_transcript_fts_insert AFTER INSERT ON voice_transcripts BEGIN
+        INSERT INTO voice_transcript_fts(rowid,account_id,chat_jid,message_id,participant_jid,transcript)
+        VALUES(NEW.rowid,NEW.account_id,NEW.chat_jid,NEW.message_id,NEW.participant_jid,NEW.transcript);
+      END;
+      CREATE TRIGGER voice_transcript_fts_update AFTER UPDATE ON voice_transcripts BEGIN
+        DELETE FROM voice_transcript_fts WHERE rowid=OLD.rowid;
+        INSERT INTO voice_transcript_fts(rowid,account_id,chat_jid,message_id,participant_jid,transcript)
+        VALUES(NEW.rowid,NEW.account_id,NEW.chat_jid,NEW.message_id,NEW.participant_jid,NEW.transcript);
+      END;
+      CREATE TRIGGER voice_transcript_fts_delete AFTER DELETE ON voice_transcripts BEGIN
+        DELETE FROM voice_transcript_fts WHERE rowid=OLD.rowid;
+      END;
+      CREATE TRIGGER voice_transcripts_message_tombstone AFTER UPDATE OF tombstone_scope ON messages
+        WHEN NEW.tombstone_scope IS NOT NULL BEGIN
+        DELETE FROM voice_transcripts
+        WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

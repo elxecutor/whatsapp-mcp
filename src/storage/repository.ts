@@ -282,6 +282,110 @@ export class WhatsAppRepository {
     return !previouslyStored && inserted.changes > 0;
   }
 
+  saveVoiceTranscript(input: {
+    readonly chatId: string;
+    readonly messageId: string;
+    readonly participantId?: string | undefined;
+    readonly text: string;
+    readonly language: string | null;
+    readonly model: string;
+  }): void {
+    const participant = input.participantId ?? "";
+    if (
+      !input.chatId ||
+      Buffer.byteLength(input.chatId, "utf8") > 255 ||
+      !input.messageId ||
+      Buffer.byteLength(input.messageId, "utf8") > 255 ||
+      Buffer.byteLength(participant, "utf8") > 255 ||
+      Buffer.byteLength(input.text, "utf8") > 65_536 ||
+      Buffer.byteLength(input.model, "utf8") < 1 ||
+      Buffer.byteLength(input.model, "utf8") > 128 ||
+      (input.language !== null && Buffer.byteLength(input.language, "utf8") > 64)
+    ) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Voice transcript fields exceed their limits");
+    }
+    const messageRow = this.#db
+      .query(
+        `SELECT message_json FROM messages
+         WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?
+           AND tombstone_scope IS NULL`,
+      )
+      .get(this.#accountId, input.chatId, input.messageId, participant) as {
+      message_json: string | null;
+    } | null;
+    if (!messageRow?.message_json) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, "Voice note not found in local data");
+    }
+    let message: Record<string, unknown>;
+    try {
+      message = JSON.parse(messageRow.message_json, BufferJSON.reviver) as Record<string, unknown>;
+    } catch {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Voice-note message is malformed");
+    }
+    const audio = (message.message as Record<string, unknown> | undefined)?.audioMessage as
+      | Record<string, unknown>
+      | undefined;
+    if (audio?.ptt !== true) {
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "Transcript can only be stored for a voice note");
+    }
+    const now = this.#now().toISOString();
+    this.#db
+      .query(
+        `INSERT INTO voice_transcripts(
+           account_id,chat_jid,message_id,participant_jid,transcript,language,model,created_at,updated_at
+         ) VALUES(?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(account_id,chat_jid,message_id,participant_jid) DO UPDATE SET
+           transcript=excluded.transcript,language=excluded.language,model=excluded.model,
+           updated_at=excluded.updated_at`,
+      )
+      .run(
+        this.#accountId,
+        input.chatId,
+        input.messageId,
+        participant,
+        input.text,
+        input.language,
+        input.model,
+        now,
+        now,
+      );
+  }
+
+  getVoiceTranscript(
+    chatId: string,
+    messageId: string,
+    participantId = "",
+  ):
+    | {
+        readonly text: string;
+        readonly language: string | null;
+        readonly model: string;
+        readonly createdAt: string;
+        readonly updatedAt: string;
+      }
+    | undefined {
+    const row = this.#db
+      .query(
+        `SELECT transcript,language,model,created_at,updated_at FROM voice_transcripts
+         WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?`,
+      )
+      .get(this.#accountId, chatId, messageId, participantId) as {
+      transcript: string;
+      language: string | null;
+      model: string;
+      created_at: string;
+      updated_at: string;
+    } | null;
+    if (!row) return undefined;
+    return {
+      text: row.transcript,
+      language: row.language,
+      model: row.model,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   updateMessage(key: Record<string, unknown>, update: Record<string, unknown>): void {
     const chatJid = typeof key.remoteJid === "string" ? key.remoteJid : undefined;
     const messageId = typeof key.id === "string" ? key.id : undefined;

@@ -787,12 +787,15 @@ Dependencies: Milestones 1–2 and 5 (**verified**).
 
 ### Plan
 
-1. Implement account-scoped PTT-only listing and safe original download.
+1. Implement account-scoped PTT-only listing and safe original download. **Done
+   offline; live voice-note download pending.**
 2. Add bounded FFmpeg conversion and an explicitly local, configurable
    Whisper-compatible transcription backend; cover fixture, conversion,
-   timeout and missing-backend behavior.
+   timeout and missing-backend behavior. **Implemented/offline tested; no real
+   backend configured for model transcription.**
 3. Store transcript with language/model version and message identity; index it
-   safely and expose transcription with coverage/provenance.
+   safely and expose transcription with coverage/provenance. **Storage, FTS5
+   indexing and tool path implemented; live model test pending.**
 4. Add client/local-backend disclosure for summarize/translate and CLI-approved
    `prepare_send_audio`.
 5. Run authorized live receive/download, transcription where a local backend is
@@ -815,13 +818,33 @@ checks the list/download tool annotations. The pinned Baileys 7.1.1 type
 declares `audioMessage.ptt?: boolean`. Environment probe: FFmpeg 9.1 and
 ffprobe are installed; the private Ogg fixture probes as mono Opus, 48 kHz,
 1.0065 seconds. Neither `whisper` nor `whisper-cli` is installed. No live voice
-note was downloaded or sent in this slice; transcription, transcript storage,
-summary/translation and audio sending remain not implemented.
+note was downloaded or sent; no actual speech model result or live transcription
+is claimed. `summarize_voice_note`, `translate_voice_note`, and
+`prepare_send_audio` remain unimplemented.
+
+The second slice adds `transcribe_voice_note`, a local audio conversion and
+transcription pipeline, and schema migration 7. FFmpeg runs without a shell,
+reads at most 10 MiB on stdin, writes at most 32 MiB of mono 16 kHz WAV, and is
+killed after 30 seconds. The OpenAI-compatible transcription request is made
+only to configured numeric loopback IPv4/IPv6 HTTP endpoints; redirects,
+credentials and query strings are rejected. No endpoint means a structured
+`UNSUPPORTED` response before downloading audio. Requests time out after 60
+seconds, responses are capped at 64 KiB, and no remote fallback or API-key
+mechanism exists. Transcripts store language, model and source message identity
+in SQLite, with FTS5 insert/update/delete triggers; tombstoning the source
+message removes its transcript and index entry. Transcription removes its
+temporary downloaded audio after processing.
+
+Regression tests use a generated PCM fixture for FFmpeg conversion and a
+loopback-shaped fake backend response; they also cover process/request timeouts,
+missing backend, loopback restrictions, transcript FTS replacement and
+tombstone cleanup. `WHATSAPP_MCP_WHISPER_ENDPOINT` is optional and accepts only
+plain HTTP numeric loopback URLs; model defaults to `whisper-1`.
 
 Regression evidence after this slice: `bun run typecheck`, `bun run lint`,
-`bun test` (177 passed, 1,018 assertions across 39 files),
-`bun run smoke:mcp` (handshake includes `list_voice_notes` and
-`download_voice_note`), and `git diff --check` pass.
+`bun test` (185 passed, 1,054 assertions across 41 files),
+`bun run smoke:mcp` (handshake includes list, download and transcribe voice-note
+tools; SQLite FTS5 available), and `git diff --check` pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
 tests; approved live audio/voice-note round trip where supported. No gate
