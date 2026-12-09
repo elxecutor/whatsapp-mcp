@@ -22,10 +22,10 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> one approved media send and one authorized incoming-media download were
-> exercised against the dedicated test group. The send was submitted but delivery
-> was not independently verified; the downloaded test copy was verified and
-> removed. Voice notes and status are not implemented.
+> two approved media sends (PNG and PDF) and one authorized incoming-media
+> download were exercised against the dedicated test group. Both sends were
+> submitted, but delivery was not independently verified; the downloaded test
+> copy was verified and removed. Voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -47,9 +47,11 @@ configured media directory, validates a supported format signature and size
 to the short-lived single-use local CLI approval. `execute_approved_action`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
-tests cover confinement and approval binding. One locally CLI-approved test PNG
-was submitted live; delivery remains unknown. The live download covered JPEG
-only; other supported transfer formats have not been live-tested.
+tests cover confinement and approval binding. Locally CLI-approved test PNG and
+PDF sends were submitted live; neither has independently confirmed delivery.
+The PDF's synced outgoing record reports `PENDING`. The live download covered
+JPEG only; no incoming PDF was present in the test group's current local media
+index, and other supported transfer formats have not been live-tested.
 `extract_document_text` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
