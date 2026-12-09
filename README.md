@@ -24,10 +24,11 @@ SQLite FTS5.
 > submitted and the user confirmed deletion in the recipient's chat;
 > CLI-approved test sends for PNG, PDF, MP4 and Ogg and two incoming-media
 > downloads (JPEG and PDF) were exercised against the dedicated test group. The
-> user confirmed PNG, MP4 and PDF appeared, but Ogg did not. Each PNG/MP4/Ogg
-> send was submitted twice after an explicit retry request; local status remains
-> `PENDING`. Both downloaded test copies were verified and removed. Voice notes
-> and status are not implemented.
+> user confirmed PNG, MP4 and PDF appeared, but the initial Ogg sends did not.
+> A corrected Ogg send using Baileys' canonical Opus MIME was submitted once;
+> its local status is `PENDING` and delivery is unconfirmed. Both downloaded
+> test copies were verified and removed. Voice notes and status are not
+> implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -52,10 +53,11 @@ rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
 MP4 and Ogg test sends were submitted; at your explicit request, PNG/MP4/Ogg
-were each submitted one additional time. The user confirmed PNG, MP4 and PDF
-appeared, but Ogg did not. Synced records remain `PENDING`, which neither proves
-delivery nor non-delivery. Live downloads cover JPEG and PDF; no incoming PNG,
-MP4 or Ogg sample is currently indexed. JPEG sending also remains untested live.
+were each submitted one additional time. After the user reported Ogg was not
+visible, the Ogg MIME was corrected to Baileys' canonical Opus type and that
+test was submitted once. Its local record reports `PENDING`; delivery remains
+unconfirmed. Live downloads cover JPEG and PDF; no incoming PNG, MP4 or Ogg
+sample is currently indexed. JPEG sending also remains untested live.
 The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
 instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME,
 so a live check of the fix is still needed.

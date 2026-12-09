@@ -731,29 +731,33 @@ reported neither was visible. The pinned Baileys v7.1.1 MIME map specifies
 overrode that default with the bare type. The adapter now sends the canonical
 MIME, and downloads normalize that exact canonical MIME to the supported Ogg
 signature type. Offline lifecycle/download regression tests pass. This is a
-compatibility discrepancy and plausible cause, not a confirmed explanation;
-a live retest requires a fresh CLI approval.
+compatibility discrepancy and plausible cause, not a confirmed explanation.
+After fresh CLI approval, the corrected Ogg test was submitted once; WhatsApp
+returned message ID `3EB03244477BE12390A331`. The locally synced `audioMessage`
+uses `audio/ogg; codecs=opus`, has the expected 3,982-byte length, and remains
+`PENDING`. Delivery is unconfirmed and no retry was made.
 
 ### Milestone 5 gate assessment
 
-| Acceptance criterion                                | Evidence/status                                                                                                                                                              |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text, DOCX and canonical Ogg MIME fixtures. Latest run: 175 tests, 1,007 assertions.                                   |
-| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                                          |
-| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                                        |
-| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                                          |
-| Authorized live download                            | Partial: incoming JPEG and PDF originals downloaded, signature/size/private mode verified, then removed. No incoming PNG, MP4 or Ogg sample is available locally yet.        |
-| Authorized live send                                | Partial: CLI-approved PNG/PDF/MP4/Ogg sends returned `submitted`; user confirmed PNG/MP4/PDF appeared but Ogg did not. Synced statuses remain `PENDING`; JPEG send untested. |
-| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation.                         |
-| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                                         |
+| Acceptance criterion                                | Evidence/status                                                                                                                                                       |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text, DOCX and canonical Ogg MIME fixtures. Latest run: 175 tests, 1,007 assertions.                            |
+| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                                   |
+| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                                 |
+| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                                   |
+| Authorized live download                            | Partial: incoming JPEG and PDF originals downloaded, signature/size/private mode verified, then removed. No incoming PNG, MP4 or Ogg sample is available locally yet. |
+| Authorized live send                                | Partial: user confirmed PNG/MP4/PDF appeared. Corrected canonical-MIME Ogg send submitted but remains `PENDING`; JPEG send untested.                                  |
+| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation.                  |
+| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                                  |
 
 **Gate status: incomplete; milestone remains in progress.** Offline acceptance
 criteria are evidenced, but live media verification is limited to JPEG/PDF
 downloads and PNG/PDF/MP4/Ogg sends; no PNG/MP4/Ogg incoming downloads or JPEG
-send have been verified. The implementation must
-not be described as fully live-verified. Continue only with separately
-authorized, explicitly scoped live tests; do not retry the prior ambiguous
-send. Current offline regression: `bun run typecheck`, `bun run lint`,
+send have been verified. The corrected Ogg send has no user receipt confirmation.
+The implementation must not be described as fully live-verified. Continue only
+with separately authorized, explicitly scoped live tests; do not retry
+ambiguous sends without explicit user request and fresh trusted approval.
+Current offline regression: `bun run typecheck`, `bun run lint`,
 `bun test` (175 passed, 1,007 assertions), `bun run smoke:mcp` and
 `git diff --check` pass.
 
