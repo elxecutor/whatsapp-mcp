@@ -1,0 +1,26 @@
+# Baileys status send vs. sender “My Status” visibility
+
+## Finding
+
+**The cause is unknown from the available primary-source evidence.** Baileys 7.1.1 supports relaying a status to `status@broadcast` and using `statusJidList` to include audience participants when resolving devices for encryption. Its source separately handles incoming status stanzas. Neither the pinned API/source nor the cited evidence specifies that a successful send is echoed into the sender's own Updates/My Status feed, or explains what additional server-side condition makes that happen.
+
+This fits the observed report in this repository: the recipient saw the status, while the sender did not. Recipient visibility establishes that the content reached at least that recipient; it does not, by itself, establish sender-feed synchronization.
+
+## Evidence (Baileys v7.1.1)
+
+- `packages/baileys/src/Socket/messages-send.ts` identifies `status@broadcast` as a status target (lines 734–749); when it is a status and `statusJidList` exists, it appends that list to the participants used for device lookup (937–942). The `sendMessage` option is passed through to the relay (1901). This documents target/audience handling, **not** sender-feed insertion or visibility.
+- `packages/baileys/src/Types/Message.ts` declares `statusJidList?: string[]` with the comment “jid list of participants for status@broadcast” (342–343; also 355–356). It makes no promise about sender-side display.
+- `packages/baileys/src/Socket/messages-recv.ts` routes incoming `CB:status` stanzas to the ordinary message handler (2286–2291). This establishes an inbound status-processing path; it does not establish that outbound statuses are delivered back to the sender through it.
+- The project's `docs/milestones.md` records the user-reported recipient visibility and absence from the sender's My Status view (lines 988–996); it explicitly leaves sender-side synchronization unresolved.
+
+## Hypotheses and limits
+
+It is plausible that relay acceptance, delivery to the explicit audience, and synchronization into the sender's Updates UI are distinct behaviors. The cited Baileys code does not confirm this as WhatsApp's protocol contract, however. Possible causes such as server echo/sync behavior, client UI refresh, audience/account state, or a Baileys implementation gap are **hypotheses only**. No one is selected as the explanation.
+
+No live sends, status reads, or other WhatsApp mutations were performed for this investigation. No authoritative official WhatsApp documentation or Baileys first-party issue/discussion explaining this sender-visibility symptom was located. Therefore the precise cause and any supported remedy remain **unknown**.
+
+## Primary-source references
+
+- Baileys `v7.1.1` source, [`messages-send.ts`](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L734-L749), [audience device resolution](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L937-L942), [send option relay](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-send.ts#L1895-L1903).
+- Baileys `v7.1.1` [`Message.ts` types](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Types/Message.ts#L338-L356).
+- Baileys `v7.1.1` [`messages-recv.ts`](https://github.com/WhiskeySockets/Baileys/blob/v7.1.1/packages/baileys/src/Socket/messages-recv.ts#L2286-L2291).
