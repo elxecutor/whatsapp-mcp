@@ -13,7 +13,7 @@ import {
   groupCreateActionSchema,
   groupMutationActionSchema,
 } from "../groups/mutations";
-import { type MediaMutations, sendMediaActionSchema } from "../media/send";
+import { type MediaMutations, sendAudioActionSchema, sendMediaActionSchema } from "../media/send";
 import { MessagingMutations, mutationActionSchema } from "./mutations";
 
 export function registerMessagingMutations(
@@ -208,6 +208,7 @@ export function registerMessagingMutations(
           chatArchiveActionSchema,
           chatMuteActionSchema,
           sendMediaActionSchema,
+          sendAudioActionSchema,
         ]),
       },
       annotations: {
@@ -235,7 +236,7 @@ export function registerMessagingMutations(
           if (!groupMutations) throw new Error("Group mutations unavailable");
           return okResult(await groupMutations.execute(args.approvalId, args.action));
         }
-        if (args.action.action === "send_media") {
+        if (args.action.action === "send_media" || args.action.action === "send_audio") {
           if (!mediaMutations) throw new Error("Media mutations unavailable");
           return okResult(await mediaMutations.execute(args.approvalId, args.action));
         }

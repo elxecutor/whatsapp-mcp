@@ -797,7 +797,8 @@ Dependencies: Milestones 1–2 and 5 (**verified**).
    safely and expose transcription with coverage/provenance. **Storage, FTS5
    indexing and tool path implemented; live model test pending.**
 4. Add client/local-backend disclosure for summarize/translate and CLI-approved
-   `prepare_send_audio`.
+   `prepare_send_audio`. **Client-disclosure tools and approval-bound Ogg/PTT
+   send implemented and offline tested.**
 5. Run authorized live receive/download, transcription where a local backend is
    configured, and approved voice-note send tests. Never retry ambiguous sends.
 
@@ -819,8 +820,30 @@ declares `audioMessage.ptt?: boolean`. Environment probe: FFmpeg 9.1 and
 ffprobe are installed; the private Ogg fixture probes as mono Opus, 48 kHz,
 1.0065 seconds. Neither `whisper` nor `whisper-cli` is installed. No live voice
 note was downloaded or sent; no actual speech model result or live transcription
-is claimed. `summarize_voice_note`, `translate_voice_note`, and
-`prepare_send_audio` remain unimplemented.
+is claimed.
+
+`summarize_voice_note` and `translate_voice_note` return a locally stored
+transcript for the MCP client and explicitly disclose `execution=mcp_client`,
+`modelInvoked=false`; transcript text is marked untrusted. Translation requires
+a bounded target-language value. These tools do not call a model.
+`prepare_send_audio` uses a distinct strict `send_audio` approval payload binding
+recipient, confined private Ogg path/name, MIME, size, SHA-256 and `ptt=true`.
+The existing CLI approval/replay protections are shared, audit action is
+`send_audio`, and the Baileys adapter sets PTT only for this action. Offline
+tests exercise preparation, approval, audit, replay, invalid Ogg rejection and
+adapter payload; MCP handshake verifies tool visibility/annotations.
+
+The third slice adds `summarize_voice_note` and `translate_voice_note` as
+client-assisted disclosure tools. They return only a stored transcript, identify
+the requested operation, and explicitly report `execution=mcp_client` and
+`modelInvoked=false`; no summarization/translation model is called. Translation
+requires a bounded target-language string. `prepare_send_audio` uses a separate
+strict `send_audio` approval schema, binds exact recipient and private Ogg file
+metadata/digest plus `ptt=true`, executes through the shared one-time
+`execute_approved_action` CLI gate, and sets Baileys' PTT flag. Audio actions
+are separately audited as `send_audio`. Offline tests verify approval/replay,
+payload tampering protection inherited from ApprovalGate, Ogg validation,
+dispatch PTT and client disclosure-tool annotations.
 
 The second slice adds `transcribe_voice_note`, a local audio conversion and
 transcription pipeline, and schema migration 7. FFmpeg runs without a shell,
@@ -841,10 +864,16 @@ missing backend, loopback restrictions, transcript FTS replacement and
 tombstone cleanup. `WHATSAPP_MCP_WHISPER_ENDPOINT` is optional and accepts only
 plain HTTP numeric loopback URLs; model defaults to `whisper-1`.
 
-Regression evidence after this slice: `bun run typecheck`, `bun run lint`,
-`bun test` (185 passed, 1,054 assertions across 41 files),
-`bun run smoke:mcp` (handshake includes list, download and transcribe voice-note
-tools; SQLite FTS5 available), and `git diff --check` pass.
+Regression tests use a generated PCM fixture for FFmpeg conversion and a
+loopback-shaped fake backend response; they also cover process/request timeouts,
+missing backend, loopback restrictions, transcript FTS replacement and
+tombstone cleanup. `WHATSAPP_MCP_WHISPER_ENDPOINT` is optional and accepts only
+plain HTTP numeric loopback URLs; model defaults to `whisper-1`.
+
+Regression evidence: `bun run typecheck`, `bun run lint`, `bun test` (188
+passed, 1,068 assertions across 41 files), `bun run smoke:mcp` (handshake lists
+all five voice-note operations; SQLite FTS5 available), and `git diff --check`
+pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
 tests; approved live audio/voice-note round trip where supported. No gate

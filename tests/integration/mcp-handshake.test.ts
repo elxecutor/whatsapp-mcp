@@ -130,6 +130,8 @@ describe("MCP stdio handshake", () => {
         "get_media_metadata",
         "extract_document_text",
         "list_voice_notes",
+        "summarize_voice_note",
+        "translate_voice_note",
       ]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,
@@ -141,6 +143,17 @@ describe("MCP stdio handshake", () => {
       expect(
         listed.tools.find((tool) => tool.name === "transcribe_voice_note")?.annotations,
       ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
+      expect(
+        listed.tools.find((tool) => tool.name === "prepare_send_audio")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
+      expect(
+        listed.tools.find((tool) => tool.name === "summarize_voice_note")?.annotations
+          ?.readOnlyHint,
+      ).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "translate_voice_note")?.annotations
+          ?.readOnlyHint,
+      ).toBe(true);
       expect(
         listed.tools.find((tool) => tool.name === "download_media")?.annotations,
       ).toMatchObject({

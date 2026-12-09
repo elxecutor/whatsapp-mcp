@@ -50,7 +50,20 @@ export const sendMediaActionSchema = z.strictObject({
     caption: z.string().max(4096),
   }),
 });
+export const sendAudioActionSchema = z.strictObject({
+  action: z.literal("send_audio"),
+  recipient: z.string().min(3).max(255).regex(recipientPattern),
+  payload: z.strictObject({
+    filePath: z.string().min(1).max(4096),
+    fileName: z.string().min(1).max(255),
+    mime: z.literal("audio/ogg"),
+    sizeBytes: z.number().int().positive().max(MAX_BYTES),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    ptt: z.literal(true),
+  }),
+});
 export type SendMediaAction = z.infer<typeof sendMediaActionSchema>;
+export type SendAudioAction = z.infer<typeof sendAudioActionSchema>;
 
 export interface MediaSender {
   canSend(): boolean;
@@ -61,6 +74,7 @@ export interface MediaSender {
       bytes: Buffer;
       fileName: string;
       caption: string;
+      ptt?: boolean;
     },
   ): Promise<string | undefined>;
 }
@@ -179,16 +193,55 @@ export class MediaMutations {
     };
   }
 
-  private audit(id: string, event: string) {
+  async prepareAudio(recipient: string, filePath: string) {
+    if (!recipientPattern.test(recipient) || Buffer.byteLength(filePath, "utf8") > 4096) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid audio recipient or file path");
+    }
+    const file = await this.readConfined(filePath);
+    if (file.mime !== "audio/ogg" || !file.fileName.toLowerCase().endsWith(".ogg")) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Voice-note sends require an Ogg audio file with an .ogg filename",
+      );
+    }
+    const action = sendAudioActionSchema.parse({
+      action: "send_audio",
+      recipient,
+      payload: {
+        filePath: file.path,
+        fileName: file.fileName,
+        mime: file.mime,
+        sizeBytes: file.sizeBytes,
+        sha256: file.sha256,
+        ptt: true,
+      },
+    });
+    const approval = this.gate.prepare(action);
+    return {
+      approval,
+      action,
+      instruction:
+        "Review recipient, Ogg file, size and voice-note/PTT mode in the trusted CLI. Approval is single-use; preparation does not send.",
+    };
+  }
+
+  private audit(id: string, action: string, event: string) {
     this.repo.db
       .query(
         "INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms) VALUES(?,?,?,?,?)",
       )
-      .run(id, this.repo.accountId, "send_media", event, this.now());
+      .run(id, this.repo.accountId, action, event, this.now());
   }
 
   async execute(id: string, input: unknown) {
-    const parsed = sendMediaActionSchema.safeParse(input);
+    const actionKind =
+      input !== null && typeof input === "object" && "action" in input
+        ? (input as { action?: unknown }).action
+        : undefined;
+    const parsed =
+      actionKind === "send_audio"
+        ? sendAudioActionSchema.safeParse(input)
+        : sendMediaActionSchema.safeParse(input);
     if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid media send action");
     if (!this.sender.canSend())
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
@@ -204,14 +257,18 @@ export class MediaMutations {
         "Media file changed since approval preparation",
       );
     }
-    const action = sendMediaActionSchema.parse(this.gate.consume(id, parsed.data));
+    const action =
+      parsed.data.action === "send_audio"
+        ? sendAudioActionSchema.parse(this.gate.consume(id, parsed.data))
+        : sendMediaActionSchema.parse(this.gate.consume(id, parsed.data));
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const dispatch = this.sender.sendMedia(action.recipient, {
         mime: before.mime,
         bytes: before.bytes,
         fileName: action.payload.fileName,
-        caption: action.payload.caption,
+        caption: "caption" in action.payload ? action.payload.caption : "",
+        ...(action.action === "send_audio" ? { ptt: true } : {}),
       });
       const messageId = await Promise.race([
         dispatch,
@@ -220,7 +277,7 @@ export class MediaMutations {
         }),
       ]);
       if (!messageId) throw new Error("missing message ID");
-      this.audit(id, "submitted");
+      this.audit(id, action.action, "submitted");
       return {
         status: "submitted",
         messageId,
@@ -229,7 +286,7 @@ export class MediaMutations {
       };
     } catch {
       try {
-        this.audit(id, "ambiguous");
+        this.audit(id, action.action, "ambiguous");
       } catch {
         /* consumed approval remains durable */
       }

@@ -30,8 +30,10 @@ SQLite FTS5.
 > and PDF downloads were also verified and removed. Milestone 6 has started:
 > voice-note listing and bounded download tools are implemented and offline
 > tested. Local transcription is implemented but disabled until a numeric
-> loopback Whisper-compatible endpoint is configured; summaries/translations
-> and audio sending remain unimplemented. Status tools are not implemented.
+> loopback Whisper-compatible endpoint is configured. Summary/translation are
+> client-assisted disclosure tools only (they do not invoke a model), and Ogg
+> voice-note sending uses the trusted single-use CLI approval flow. Status tools
+> are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 

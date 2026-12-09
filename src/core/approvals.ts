@@ -9,6 +9,7 @@ const MAX_PAYLOAD_BYTES = 32_768;
 const actionSchema = z.enum([
   "send_message",
   "send_media",
+  "send_audio",
   "reply",
   "forward",
   "edit",

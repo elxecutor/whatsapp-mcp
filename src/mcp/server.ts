@@ -91,6 +91,7 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.repository,
       deps.config.maxPageSize,
       deps.config.mediaDir,
+      mediaMutations,
       deps.config.whisperEndpoint,
       deps.config.whisperModel,
     );

@@ -420,7 +420,7 @@ export class WhatsAppLifecycle {
   /** Sends only already validated bytes supplied by the media mutation service. */
   async sendMedia(
     recipient: string,
-    media: { mime: string; bytes: Buffer; fileName: string; caption: string },
+    media: { mime: string; bytes: Buffer; fileName: string; caption: string; ptt?: boolean },
   ): Promise<string | undefined> {
     if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
@@ -440,7 +440,11 @@ export class WhatsAppLifecycle {
       };
     } else if (media.mime.startsWith("audio/")) {
       // Match Baileys' own MIME default for Opus in Ogg containers.
-      content = { audio: media.bytes, mimetype: "audio/ogg; codecs=opus" };
+      content = {
+        audio: media.bytes,
+        mimetype: "audio/ogg; codecs=opus",
+        ...(media.ptt === true ? { ptt: true } : {}),
+      };
     } else {
       content = {
         document: media.bytes,

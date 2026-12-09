@@ -438,6 +438,38 @@ describe("WhatsAppLifecycle", () => {
       await lifecycle.stop();
     }
   });
+
+  test("sets the PTT flag only for the separately approved voice-note audio path", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const bytes = Buffer.from("OggSfixture");
+      await lifecycle.sendMedia("chat@s.whatsapp.net", {
+        mime: "audio/ogg",
+        bytes,
+        fileName: "voice.ogg",
+        caption: "",
+        ptt: true,
+      });
+      expect(socket.sent[0]?.content).toEqual({
+        audio: bytes,
+        mimetype: "audio/ogg; codecs=opus",
+        ptt: true,
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("initializes auth for explicit link, persists QR state and identity on open", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];
