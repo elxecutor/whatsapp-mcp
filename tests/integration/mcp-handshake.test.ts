@@ -97,6 +97,9 @@ describe("MCP stdio handshake", () => {
       expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "prepare_reply")).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "search_messages")?.annotations?.readOnlyHint,
+      ).toBe(true);
       for (const name of ["list_contacts", "search_contacts", "get_contact"]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,

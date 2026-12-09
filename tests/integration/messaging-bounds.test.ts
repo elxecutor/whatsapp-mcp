@@ -225,6 +225,15 @@ describe("bounded messaging over MCP stdio", () => {
       expect(preparedRaw).not.toContain("messageSecret");
       expect(preparedRaw).toContain("quotedHash");
       expect(preparedRaw).toContain("quoted fixture");
+      const search = await client.callTool({
+        name: "search_messages",
+        arguments: { query: "quoted fixture", chatId: "chat@s.whatsapp.net" },
+      });
+      expect(search.isError).toBeFalsy();
+      const searchRaw = (search as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(searchRaw).toContain("quoted fixture");
+      expect(searchRaw).not.toContain(secret.toString("base64"));
+      expect(searchRaw).toContain('"partial":true');
       for (const [name, args, hashField] of [
         [
           "prepare_forward",

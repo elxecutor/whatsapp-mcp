@@ -7,6 +7,31 @@ export interface Migration {
   readonly sql: string;
 }
 
+// Only direct, ordinary text is indexed. In particular, never index protocol
+// metadata, quoted content, media captions, or view-once/enveloped messages.
+const plainMessageText = `CASE
+  WHEN json_valid(message_json) THEN
+    CASE
+      WHEN json_extract(message_json, '$.key.isViewOnce') IS 1 THEN NULL
+      WHEN json_type(message_json, '$.message.conversation')='text'
+        THEN json_extract(message_json, '$.message.conversation')
+      WHEN json_type(message_json, '$.message.extendedTextMessage.text')='text'
+        THEN json_extract(message_json, '$.message.extendedTextMessage.text')
+      ELSE NULL
+    END
+  ELSE NULL
+END`;
+const searchInsert = `
+  INSERT INTO message_fts(account_id,chat_jid,message_id,participant_jid,body)
+  SELECT account_id,chat_jid,message_id,participant_jid,${plainMessageText}
+  FROM messages
+  WHERE account_id=NEW.account_id AND chat_jid=NEW.chat_jid
+    AND message_id=NEW.message_id AND participant_jid=NEW.participant_jid
+    AND tombstone_scope IS NULL
+    AND length(CAST(message_json AS BLOB))<=24000
+    AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -145,6 +170,33 @@ export const MIGRATIONS: readonly Migration[] = [
         event TEXT NOT NULL,
         occurred_at_ms INTEGER NOT NULL
       );
+    `,
+  },
+  {
+    version: 3,
+    name: "local_message_fts",
+    sql: `
+      CREATE VIRTUAL TABLE message_fts USING fts5(
+        account_id UNINDEXED, chat_jid UNINDEXED, message_id UNINDEXED,
+        participant_jid UNINDEXED, body, tokenize='unicode61'
+      );
+      CREATE TRIGGER message_fts_insert AFTER INSERT ON messages BEGIN
+        ${searchInsert}
+      END;
+      CREATE TRIGGER message_fts_update AFTER UPDATE ON messages BEGIN
+        DELETE FROM message_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+        ${searchInsert}
+      END;
+      CREATE TRIGGER message_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM message_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+      INSERT INTO message_fts(account_id,chat_jid,message_id,participant_jid,body)
+      SELECT account_id,chat_jid,message_id,participant_jid,${plainMessageText}
+      FROM messages
+      WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
+        AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
     `,
   },
 ];

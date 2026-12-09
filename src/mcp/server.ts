@@ -10,6 +10,7 @@ import { GroupMutations } from "../modules/groups/mutations";
 import { registerGroupReads } from "../modules/groups/tools";
 import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
 import { registerMessagingReads } from "../modules/messaging/tools";
+import { registerMessageSearch } from "../modules/search/tools";
 import type { WhatsAppRepository } from "../storage/repository";
 import { SERVER_NAME, SERVER_VERSION } from "../version";
 import type { WhatsAppLifecycle } from "../whatsapp/lifecycle";
@@ -68,6 +69,7 @@ export function createServer(deps: ServerDependencies): McpServer {
     registerChatMutations(server, chatMutations);
     registerContactReads(server, deps.repository, deps.config.maxPageSize);
     registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
+    registerMessageSearch(server, deps.repository, deps.config.maxPageSize);
   }
 
   return server;

@@ -492,9 +492,36 @@ identity mappings, unverified timed-mute expiry, and unverified client variants.
 
 ---
 
-## Milestone 4 — P1: advanced search (lexical) — **not started**
+## Milestone 4 — P1: advanced search (lexical) — **in progress**
 
 Dependencies: Milestones 1–2.
+
+Plan: (1) account-scoped FTS5 indexing and literal message search;
+(2) bounded attachment and conversation search; (3) combined-filter,
+mutation, migration and pagination regression; (4) measured performance.
+
+First slice: migration 3 backfills direct ordinary text and installs SQLite
+triggers so insert, update, tombstone and delete maintain the FTS index in the
+same transaction. Raw protocol fields, view-once or wrapped messages, media,
+JSON over 24,000 bytes and body text over 8,192 bytes are excluded. Index text
+is plaintext local data and increases sensitive storage. `search_messages`
+quotes the entire query as an FTS literal phrase, uses bound SQL parameters,
+ranked stable-ID tie breaks and filter-bound cursors. Filters cover exact
+observed chat/contact IDs, inclusive UTC millisecond range and chat-level
+unread; results include bounded snippets, provenance and sync coverage. Index
+changes can alter ranking between pages. No inference of identity mappings or
+search over unsynced data is claimed.
+
+Offline tests cover migration backfill, transactional rollback, account
+isolation, Unicode, combined filters, date endpoints, operator/injection
+resistance, pagination, edits and tombstones. A synthetic in-memory fixture of
+5,000 messages (500 matches), 5 warm-ups and 50 searches at limit 20 measured
+p50 10.539 ms and p95 14.927 ms on this environment; this is not a production
+latency guarantee. Attachment and conversation search and the full gate remain
+pending.
+Verification: `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
+`bun test` (138 passed, 780 assertions), `bun run smoke:mcp`, and
+`git diff --check` passed.
 
 Gate: deterministic fixtures verify combined filters, Unicode, date boundaries,
 updates/deletes, injection resistance and pagination; latency measured.

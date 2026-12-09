@@ -20,7 +20,7 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> search, media, voice notes and status are not implemented.
+> attachment/conversation search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -59,6 +59,15 @@ permanent mute is unsupported. One approved mute patch was accepted, its exact
 value echoed locally, and the user confirmed the chat was muted. A separate
 unmute patch was accepted, the local mute-end field read null, and the user
 confirmed the chat was unmuted. The timed mute's expiry remains unverified.
+
+Milestone 4 is in progress: `search_messages` performs local FTS5 literal-phrase
+search over bounded, direct text messages. Results include ranking, snippets and
+partial sync coverage; snippets are untrusted. Chat, observed contact, inclusive
+UTC millisecond range and chat-level unread filters are supported. View-once,
+wrapped, media, oversized and unsynced messages are excluded. Ranking may change
+between pages when the index changes. The FTS index duplicates message text in
+the local plaintext SQLite database; use disk encryption and protect backups.
+Attachment and conversation search remain unimplemented.
 
 ## Requirements
 

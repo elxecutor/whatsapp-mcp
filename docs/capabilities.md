@@ -80,11 +80,11 @@ Status legend for **Upstream**:
 
 ## Lexical search (Milestone 4)
 
-| Operation              | Upstream mechanism                            | Upstream          | Implementation   | Live verification           | Notes                                                          |
-| ---------------------- | --------------------------------------------- | ----------------- | ---------------- | --------------------------- | -------------------------------------------------------------- |
-| `search_messages`      | Local SQLite FTS5 (`bun:sqlite`)              | Supported locally | not started (M4) | FTS5 probe verified offline | Parameterized queries; Unicode61; synchronized on edit/delete. |
-| `search_attachments`   | Local FTS5 over media metadata/extracted text | Supported locally | not started (M4) | None                        | Coverage limited to downloaded/extracted items.                |
-| `search_conversations` | Local FTS5 over chat/contact metadata         | Supported locally | not started (M4) | None                        | Lexical only until Milestone 8.                                |
+| Operation              | Upstream mechanism                            | Upstream          | Implementation          | Live verification            | Notes                                                                     |
+| ---------------------- | --------------------------------------------- | ----------------- | ----------------------- | ---------------------------- | ------------------------------------------------------------------------- |
+| `search_messages`      | Local SQLite FTS5 (`bun:sqlite`)              | Supported locally | partial; offline tested | MCP fixture verified offline | Literal-phrase text only; bounded indexing and transactional edit/delete. |
+| `search_attachments`   | Local FTS5 over media metadata/extracted text | Supported locally | not started (M4)        | None                         | Coverage limited to downloaded/extracted items.                           |
+| `search_conversations` | Local FTS5 over chat/contact metadata         | Supported locally | not started (M4)        | None                         | Lexical only until Milestone 8.                                           |
 
 ## Media and documents (Milestone 5)
 
