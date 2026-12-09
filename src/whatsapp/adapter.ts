@@ -1,4 +1,11 @@
-import makeWASocket, { type AuthenticationState } from "@whiskeysockets/baileys";
+import makeWASocket, {
+  type AnyMessageContent,
+  type AuthenticationState,
+  type ChatModification,
+  type GroupMetadata,
+  type MiscMessageGenerationOptions,
+  type WAMessage,
+} from "@whiskeysockets/baileys";
 import { silentBaileysLogger } from "./baileys-logger";
 
 export interface SocketEvents {
@@ -23,6 +30,19 @@ export interface SocketAdapter {
   end(error?: Error): Promise<void> | void;
   logout(): Promise<void>;
   connect?(): Promise<void>;
+  sendMessage?(
+    jid: string,
+    content: AnyMessageContent,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage | undefined>;
+  chatModify?(mod: ChatModification, jid: string): Promise<void>;
+  groupMetadata?(jid: string): Promise<GroupMetadata>;
+  groupCreate?(subject: string, participants: string[]): Promise<GroupMetadata>;
+  groupParticipantsUpdate?(
+    jid: string,
+    participants: string[],
+    action: "add" | "remove",
+  ): Promise<Array<{ status: string; jid: string | undefined }>>;
 }
 
 export type SocketFactory = (auth: AuthenticationState) => SocketAdapter;

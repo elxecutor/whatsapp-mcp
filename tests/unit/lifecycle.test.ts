@@ -1,6 +1,12 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AuthenticationState } from "@whiskeysockets/baileys";
+import type {
+  AnyMessageContent,
+  AuthenticationState,
+  ChatModification,
+  MiscMessageGenerationOptions,
+  WAMessage,
+} from "@whiskeysockets/baileys";
 import { createNullLogger } from "../../src/core/logger";
 import { WhatsAppRepository } from "../../src/storage/repository";
 import type { SocketAdapter, SocketEvents, SocketFactory } from "../../src/whatsapp/adapter";
@@ -22,6 +28,9 @@ type EventName =
   | "message-receipt.update";
 
 class FakeSocket implements SocketAdapter {
+  groupMetadata: NonNullable<SocketAdapter["groupMetadata"]> = async () => {
+    throw new Error("not configured");
+  };
   readonly listeners = new Map<EventName, Array<(data: never) => void>>();
   readonly ev: SocketEvents = {
     on: (event: EventName, listener: (data: never) => void) => {
@@ -34,6 +43,9 @@ class FakeSocket implements SocketAdapter {
   connectCalls = 0;
   endCalls = 0;
   logoutCalls = 0;
+  sent: Array<{ jid: string; content: AnyMessageContent; options?: MiscMessageGenerationOptions }> =
+    [];
+  modifications: Array<{ jid: string; modification: ChatModification }> = [];
 
   emit(event: EventName, data: unknown): void {
     for (const listener of this.listeners.get(event) ?? []) listener(data as never);
@@ -50,6 +62,19 @@ class FakeSocket implements SocketAdapter {
 
   async logout(): Promise<void> {
     this.logoutCalls += 1;
+  }
+
+  async sendMessage(
+    jid: string,
+    content: AnyMessageContent,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage> {
+    this.sent.push({ jid, content, ...(options ? { options } : {}) });
+    return { key: { remoteJid: jid, id: "fixture-sent", fromMe: true } };
+  }
+
+  async chatModify(modification: ChatModification, jid: string): Promise<void> {
+    this.modifications.push({ jid, modification });
   }
 }
 
@@ -88,6 +113,209 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("mute and unmute pass exact explicit values through chatModify", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      await lifecycle.muteChat("123@g.us", 1800000060000);
+      await lifecycle.muteChat("123@g.us", null);
+      expect(socket.modifications).toEqual([
+        { jid: "123@g.us", modification: { mute: 1800000060000 } },
+        { jid: "123@g.us", modification: { mute: null } },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("group metadata surfaces permission and rate errors without leaking upstream details", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "UNAVAILABLE",
+      });
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      socket.groupMetadata = async () => {
+        throw { output: { statusCode: 403 }, secret: "private" };
+      };
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+      socket.groupMetadata = async () => {
+        throw { output: { statusCode: 429 } };
+      };
+      await expect(lifecycle.getGroupMetadata("1@g.us")).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("uses distinct Baileys operations for local deletion and revoke", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const key = { remoteJid: "chat@s.whatsapp.net", id: "original", fromMe: true };
+      expect(lifecycle.canDeleteForMe()).toBe(true);
+      await lifecycle.deleteForMe("chat@s.whatsapp.net", key, 1700000000);
+      expect(socket.modifications).toEqual([
+        {
+          jid: "chat@s.whatsapp.net",
+          modification: { deleteForMe: { key, timestamp: 1700000000, deleteMedia: false } },
+        },
+      ]);
+      expect(await lifecycle.deleteForEveryone("chat@s.whatsapp.net", key)).toBe("fixture-sent");
+      expect(socket.sent).toEqual([{ jid: "chat@s.whatsapp.net", content: { delete: key } }]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("passes the approved edit key and disables link preview fetch", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const key = { remoteJid: "chat@s.whatsapp.net", id: "original", fromMe: true };
+      expect(await lifecycle.editText("chat@s.whatsapp.net", key, "replacement")).toBe(
+        "fixture-sent",
+      );
+      expect(socket.sent).toEqual([
+        {
+          jid: "chat@s.whatsapp.net",
+          content: { text: "replacement", edit: key, linkPreview: null },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("uses Baileys reaction content with the exact approved key and empty-string removal", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const key = { remoteJid: "123@g.us", id: "original", fromMe: false, participant: "999@lid" };
+      expect(await lifecycle.sendReaction("123@g.us", key, "")).toBe("fixture-sent");
+      expect(socket.sent).toEqual([
+        {
+          jid: "123@g.us",
+          content: { react: { key, text: "" } },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("uses Baileys native forwarding content without changing the approved snapshot", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const source: WAMessage = {
+        key: { remoteJid: "source@s.whatsapp.net", id: "original", fromMe: false },
+        message: { conversation: "fixture" },
+      };
+      expect(await lifecycle.forwardMessage("destination@s.whatsapp.net", source)).toBe(
+        "fixture-sent",
+      );
+      expect(socket.sent).toEqual([
+        {
+          jid: "destination@s.whatsapp.net",
+          content: { forward: source },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("passes exact quoted message and disables link previews when replying", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const quoted: WAMessage = {
+        key: { remoteJid: "chat@s.whatsapp.net", id: "quoted", fromMe: false },
+        message: { conversation: "fixture" },
+      };
+      expect(await lifecycle.sendReply("chat@s.whatsapp.net", "reply", quoted)).toBe(
+        "fixture-sent",
+      );
+      expect(socket.sent).toEqual([
+        {
+          jid: "chat@s.whatsapp.net",
+          content: { text: "reply", linkPreview: null },
+          options: { quoted },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
   test("initializes auth for explicit link, persists QR state and identity on open", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

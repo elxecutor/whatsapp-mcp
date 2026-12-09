@@ -118,6 +118,35 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX event_ingestion_account ON event_ingestion(account_id, sequence);
     `,
   },
+  {
+    version: 2,
+    name: "local_action_approvals",
+    sql: `
+      CREATE TABLE action_approvals (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        account_identity TEXT NOT NULL,
+        action TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending','approved','rejected','consumed')),
+        created_at_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        decided_at_ms INTEGER,
+        consumed_at_ms INTEGER
+      );
+      CREATE INDEX action_approvals_account ON action_approvals(account_id, state);
+      CREATE TABLE action_approval_audit (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        approval_id TEXT NOT NULL,
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        action TEXT NOT NULL,
+        event TEXT NOT NULL,
+        occurred_at_ms INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

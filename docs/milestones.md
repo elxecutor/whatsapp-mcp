@@ -218,9 +218,132 @@ events observed during this run, not complete history or general reliability.
 
 ---
 
-## Milestone 2 — P0: messaging and approval system — **not started**
+## Milestone 2 — P0: messaging and approval system — **verified**
 
 Dependencies: Milestone 1.
+
+Plan: (1) implement and test scoped, paginated read-only messaging; (2) build
+transactional exact-bound, single-use approvals confirmed only by a local user;
+(3) add typed mutation adapter and rejection/replay/expiry/ambiguity tests;
+(4) perform separately authorized live tests.
+
+Read-only implementation: `list_chats`, `get_chat`, `list_messages`,
+`get_message` and `list_unread` query local SQLite only. They include partial
+coverage warnings; messages are ordered by stable ID, not chronology. Message
+objects are untrusted. Individual message JSON is limited to 8 KiB and each
+list page to 64 KiB of serialized message JSON; excess content is omitted with
+per-item and page warnings, without dropping IDs or altering cursor progression.
+Oversized single messages cannot yet be retrieved in full. SQLite projects out
+oversized content before loading it into the application. Chat names and sync
+coverage metadata are bounded and omissions are flagged. Offline tests use
+fixtures, not the user's database.
+Known private protocol fields and binary values in message-read results are
+redacted and flagged; unknown future protocol fields are not guaranteed to be
+classified.
+
+The approval gate now has a SQLite migration, account-identity/action/recipient/
+payload/request/expiry binding, pending/approved/rejected/consumed states, and
+metadata-only audit records. `bun run cli -- approve <request-id>` requires an
+interactive terminal and explicit `APPROVE` or `REJECT`; no `--yes` bypass or MCP
+approval tool exists. `prepare_send_message` creates a pending action;
+`prepare_reply` binds a SHA-256 hash of the exact account-scoped, same-chat
+message JSON snapshot plus a plain-text preview into the approval; raw protocol
+fields are not returned by preparation. Missing, deleted, altered, inconsistent,
+oversized or non-plain-text source messages fail closed. Quoted text remains
+untrusted. `prepare_forward` binds a separate destination, a hash of the exact
+source snapshot, and a plain-text preview. It only supports plain text without
+extra content metadata;
+view-once, disappearing, media and wrapped messages are explicitly unsupported.
+Deletion is restricted to plain text without additional content metadata.
+`prepare_reaction` binds the observed message key and one emoji, or an explicit
+empty string for removal. Incoming group reactions require an observed participant;
+no identity mapping is guessed. `prepare_edit` binds the original message snapshot
+hash, plain-text preview, key, timestamp and replacement. It only permits own plain text with no additional
+metadata. The original timestamp must agree with stored UTC timestamp and must
+not be missing, in the future, or at least 15 minutes old, both at preparation
+and immediately before dispatch. This conservative local check follows
+[Meta's 2023 announcement](https://about.fb.com/news/2023/05/edit-whatsapp-messages/);
+the server remains authoritative and system clock skew can cause rejection.
+`prepare_delete` binds a hash of the exact source, a plain-text preview, and an explicit `local` or `everyone`
+scope. Local uses Baileys `chatModify({ deleteForMe })`, does not request media
+deletion, and is limited to one-to-one chats because the upstream patch index
+does not encode the group participant. A successful local patch results in a
+local tombstone. Everyone uses Baileys revoke, is limited to the account's own
+messages, and has a conservative one-hour application cutoff checked twice; that
+cutoff is not asserted to be WhatsApp's actual time limit. Server acceptance
+and deletion from recipient devices are not established by submission.
+`execute_approved_action` consumes the exact approved action before dispatching
+one message, reply, forward, reaction, edit or deletion.
+A timeout, upstream exception, missing message ID, or outcome
+audit failure returns `AMBIGUOUS_SEND`, with no automatic retry. A successful
+call means submitted, not delivered. Link previews are disabled.
+
+Offline tests cover refusal without approval, expiry, rejection, payload and
+recipient changes, linked-account changes, tampering, replay, and concurrent
+consumption by two processes. Verification: `bun run typecheck`, `bun run lint`,
+`bun install --frozen-lockfile`, `bun test` (105 passed, 564 assertions), and
+`bun run smoke:mcp` all passed. MCP stdio integration tests verify that
+preparing reply, forward, edit and both deletion scopes does not expose a
+fixture protocol secret or raw source snapshots. Offline tests cover the text dispatch path and
+ambiguous errors/timeouts, including quoted replies, forwards, reactions,
+edits and both deletion scopes. The offline tests verify the pinned Baileys
+patch and revoke shapes but not live server behavior or local timestamp units.
+
+Live evidence (2026-12-08): with the user's specified test recipient and explicit
+local CLI approval, one text send was submitted once through MCP. The result
+returned a message ID, and `get_message` observed the matching outgoing record
+with status `PENDING` (1). The user subsequently reported that the message
+arrived; this is user-reported receipt, not a separately observed protocol
+delivery or read receipt. A separate, user-approved quoted reply was submitted
+once; `get_message` observed its outgoing record as `PENDING` (1), with private
+protocol fields redacted. The user subsequently confirmed receipt and rendering
+as a quote; protocol delivery and read receipts were not independently confirmed.
+A separately approved reaction was submitted once, and the user confirmed it
+appeared on the original message. A separately approved removal was submitted
+once, and the user confirmed it disappeared; a protocol delivery receipt was
+not observed. In a separate authorized group test, a reaction to an incoming
+message with an observed participant ID was submitted once and user-confirmed.
+A separately approved group reply to an incoming message was submitted once;
+the user confirmed that it appeared as a reply to the intended message.
+A separately approved forward of an own message was submitted once; the user
+reported it arrived without a forwarded label. The pinned Baileys
+`generateForwardMessageContent` intentionally omits that label for own messages
+unless `force` is set; this implementation does not set it. A separately approved
+forward of an incoming contact message was submitted once; the user confirmed it
+arrived with a forwarded label. A separately approved edit was submitted once;
+the user confirmed the replacement text and edited label appeared. No protocol
+delivery receipt was verified. A separately approved delete-for-me patch was
+accepted; the user confirmed the message disappeared from the linked account
+and remained in the recipient's chat. A separately approved delete-for-everyone
+was submitted once; the user confirmed it appeared deleted in the recipient's
+chat. No protocol delivery receipt was independently verified.
+No recipient, message content, or message ID is recorded in this ledger.
+The stated Milestone 2 gate is met for the implemented scope. Other group-message
+variants have not all been separately validated live. Milestone 1 remains in
+progress because remote unlink is unverified. The documented restrictions remain.
+
+Group-reply preparation initially rejected an incoming text with accompanying
+sender-key distribution metadata. It now permits that metadata only for group
+replies, requires a consistent observed participant, and binds the full source
+hash. A pinned-Baileys offline test confirms the generated quote contains the
+text and participant but not sender-key metadata. The group reply was subsequently
+submitted once and confirmed by the user to render as a reply to the target.
+
+Live edit preparation stopped before dispatch because the outgoing test message
+had a missing indexed timestamp despite a decimal-string timestamp in its stored
+snapshot. Ingestion now normalizes safe decimal strings and preserves the receiver
+when converting Long objects; offline tests pass. Existing missing timestamps
+are not automatically backfilled. A newly received outgoing test record passed
+the timestamp check and was successfully used for the user-confirmed live edit.
+
+Security finding during live reply preparation: the earlier implementation
+returned the raw quoted snapshot through MCP, including a per-message
+cryptographic field. That request was not sent. The resulting transcript cannot be
+withdrawn by this agent and should not be shared. Reply preparation now returns
+only a snapshot hash and restricted text preview, message reads redact known
+private fields and binary data, legacy raw approvals are guarded, forwarding
+editing, and deletion also use a hash and text preview. The original
+reply request expired and must not be used.
 
 Gate: pagination, deduplication, incoming events, approval rejection/replay/
 expiry, exact recipient binding and ambiguous-send handling tested. Authorized
@@ -228,12 +351,144 @@ live send/reply and each supported mutation tested separately.
 
 ---
 
-## Milestone 3 — P1: contacts and groups — **not started**
+## Milestone 3 — P1: contacts and groups — **verified**
 
 Dependencies: Milestones 1–2 (approval system).
 
+Plan: (1) bounded, account-scoped local contact reads with exact observed IDs;
+(2) group metadata reads and identity-safe member pagination; (3) approval-gated
+group/chat mutations; (4) separately authorized live reads and mutations.
+
+First slice: `list_contacts`, `search_contacts` and `get_contact` read the local
+contact table only. Pagination uses the observed ID; search uses literal
+parameterized matching. No phone/LID aliases are inferred. Oversized fields and
+IDs are omitted and results carry partial-data warnings. Offline verification:
+`bun run typecheck`, `bun run lint`, `bun test` (107 passed, 586 assertions),
+and `bun run smoke:mcp` passed. Contact types were checked against the pinned
+Baileys `lib/Types/Contact.d.ts`.
+On the linked account, read-only MCP checks listed two local records, fetched
+one by its exact observed ID and found that same ID through literal search;
+all calls succeeded and list/search reported partial data. No contact IDs or
+names were recorded in this ledger. This checks consistency, not completeness
+or independent correctness of the address book.
+
+Group reads now provide a locally synced `list_groups` and live `get_group` /
+`list_group_members` for groups already present in this account's local data.
+The pinned `GroupMetadata` and socket declarations define the data and method.
+Metadata is allowlisted; invite codes are withheld. Member pages re-fetch and
+bind a normalized snapshot hash; changed snapshots fail with `CONFLICT`.
+Member IDs and roles are returned as observed, without identity inference.
+Network failures, permission errors, malformed responses and timeouts fail closed.
+`bun run typecheck`, `bun run lint`, `bun test` (111 passed, 609 assertions),
+and `bun run smoke:mcp` passed. In a read-only live check against the authorized
+test group, its local listing and live subject matched; two one-member pages
+returned distinct members with partial-data warnings. No identifiers, member
+details or group settings were recorded in this ledger.
+
+`prepare_add_members` and `prepare_remove_members` now bind the exact locally
+observed group and 1–10 explicit, distinct participant JIDs to the existing
+single-use CLI approval gate. No phone/LID conversion occurs. The pinned
+`groups.d.ts` declares `groupParticipantsUpdate` and its per-participant status
+results. Dispatch is single-attempt; timeouts and exceptions are ambiguous
+and never automatically retried. Returned statuses are matched only by exact
+observed JID; missing or duplicate results are null. The server remains
+authoritative on permissions and partial success. Offline verification:
+`bun run typecheck`, `bun run lint`, `bun test` (116 passed, 641 assertions),
+`bun run smoke:mcp`, and `git diff --check` passed. No live group mutation was
+performed at that point.
+
+Live add test: one separately CLI-approved add was submitted once to the
+dedicated test group. The tool returned a null status for the requested phone
+JID because no response row matched it exactly. A subsequent live metadata read
+showed the requested phone JID as an explicitly reported `phoneNumber` on a
+group member; the group count had increased. The user also confirmed the person
+appeared in WhatsApp. This is not a recovered server status or independently
+verified notification.
+The implementation now retains bounded unmatched server JID/status pairs without
+inferring that they are aliases of a requested participant; raw nodes remain
+withheld. Offline regression: `bun test` (131 passed, 742 assertions), plus
+typecheck, lint and MCP smoke test. No retry was sent.
+
+Live remove test: a separately authorized and CLI-approved removal was
+submitted once for that member's explicitly observed group participant ID.
+The tool returned `AMBIGUOUS_SEND`; the cause and remote outcome were not
+established. A subsequent partial live member read still showed that participant,
+and the user confirmed the participant remained in WhatsApp.
+Afterwards a read-only metadata check matched the linked account's
+device-normalized observed ID to one group member with no admin role reported.
+This is consistent with a permission limitation but does not establish the
+cause of the earlier ambiguous outcome.
+No automatic retry was sent. After the linked account was observed as an admin,
+the user separately authorized and CLI-approved a new removal. It was submitted
+once; Baileys returned participant status `200`, and a subsequent partial member
+read no longer included the participant. The user confirmed removal in WhatsApp.
+The timed mute's exact expiry remains unverified.
+
+`prepare_create_group` binds the linked account, exact subject and participant
+IDs to a single-use approval. The returned group ID does not establish that all
+requested members joined; raw metadata and invite codes are withheld. Pinned
+Baileys `groups.d.ts` declares `groupCreate(subject, participants)` returning
+group metadata. Exceptions, timeouts and malformed responses remain ambiguous
+and are not retried. Offline verification: `bun run typecheck`, `bun run lint`,
+`bun test` (118 passed, 661 assertions), `bun run smoke:mcp`, and
+`git diff --check` passed. A separately authorized and CLI-approved live
+creation was submitted once; Baileys returned a group ID, the locally synced
+chat showed the requested subject, and a subsequent partial metadata read
+contained the requested phone ID. The user confirmed the group and participant
+in WhatsApp. No group
+identifier, participant identifier, or invite material is recorded here.
+
+`prepare_archive_chat` and `prepare_unarchive_chat` bind an explicit locally
+observed message key, validated UTC timestamp and full snapshot hash without
+returning raw protocol metadata. No claim is made that the selected reference
+is the latest WhatsApp message when sync is partial. The pinned Baileys
+`chatModificationToAppPatch` fixture confirms archive and unarchive patch
+shapes and group participant handling. Rejection, reference changes, timeouts
+and replay fail closed; outcomes remain ambiguous on dispatch errors. Offline
+verification: `bun run typecheck`, `bun run lint`, `bun test` (124 passed,
+701 assertions), `bun run smoke:mcp` and `git diff --check` passed. A separately
+approved live archive patch was submitted once for the dedicated test group;
+the tool reported acceptance, a subsequent partial local chat read showed
+`archived: 1`, and the user confirmed the chat appeared in Archived. A separate
+approved unarchive patch was submitted once and accepted; a subsequent partial
+local chat read showed `archived: 0`, and the user confirmed the chat returned
+to the main list.
+
+`prepare_mute_chat` binds the exact chat and a future Unix epoch millisecond
+end time, or explicit null for unmute, with the same single-use approval gate.
+End times must remain in the future at execution and be within 366 days; permanent
+mute is unsupported. Pinned Baileys `Chat.d.ts` accepts `number | null` and
+`chatModificationToAppPatch` writes the number directly into
+`muteEndTimestamp` (null yields `muted: false`). The pinned upstream type does
+not document units: the millisecond interpretation has independent live
+evidence in [OpenWA PR 1197](https://github.com/rmyndharis/OpenWA/pull/1197),
+but has not been independently verified against this pinned version/account.
+Offline verification: `bun run typecheck`, `bun run lint`, `bun test` (130
+passed, 738 assertions), `bun run smoke:mcp` and `git diff --check` passed.
+A separately approved one-hour mute was submitted once to the authorized test
+group; the patch was accepted and local chat data echoed the exact requested
+millisecond value. The user confirmed the chat was muted, but did not confirm
+the expiry time. A separately approved unmute patch was submitted once and
+accepted; the local chat's mute-end field subsequently read null. WhatsApp UI
+confirmation followed: the user reported the chat was no longer muted. The
+timed mute's actual expiry remains unverified because it was unmuted early.
+
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
+
+Gate result: verified for the implemented scope. Contact list, lookup and search
+were checked for linked-account consistency; group metadata and member pages
+were checked live; separately approved add, remove, create, archive, unarchive,
+mute and unmute were submitted with the user-confirmed outcomes above. Offline
+fixtures cover account scoping, observed identity fields, group roles, approval
+binding, replay and ambiguous outcomes. The final regression passed
+`bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`, `bun test`
+(132 passed, 746 assertions), `bun run smoke:mcp`, and `git diff --check`.
+Explicit upstream numeric error status, when present during group dispatch, is
+returned as bounded `reportedStatusCode` detail while retaining
+`AMBIGUOUS_SEND` and the no-retry rule. This is not a diagnosis of the earlier
+ambiguous removal. Remaining limitations include partial sync, no inferred
+identity mappings, unverified timed-mute expiry, and unverified client variants.
 
 ---
 

@@ -4,19 +4,68 @@ Local-first MCP server for a single authorized personal WhatsApp account, built
 with TypeScript, Bun, Baileys, the official MCP TypeScript SDK, `bun:sqlite` and
 SQLite FTS5.
 
-> **Project status: Milestone 1 in progress.** Local authentication persistence,
+> **Project status: Milestone 2 gate verified for the implemented scope.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
-> implemented. Live WhatsApp QR linking/restart/reconnect are not yet verified.
-> Messaging tools, search, media, voice notes and status are not implemented.
+> implemented. QR linking, restart and message receipt were exercised with an
+> authorized test account; remote unlink remains unverified.
+> Read-only chat/message tools are available for synced data. One approved text
+> send was submitted live and the user reported receipt; a protocol delivery
+> receipt was not independently confirmed. One quoted reply was submitted live;
+> the user confirmed receipt and quote rendering. One approved reaction was
+> submitted and the user confirmed it appeared; a separately approved removal
+> was also user-confirmed. An incoming group-message reaction and group reply
+> were separately submitted and user-confirmed. One forward of an own message
+> arrived without a forwarded label, as the user reported; a separately approved
+> incoming-message forward arrived with the label. One edit was submitted and
+> the user confirmed the edited text and label. One delete-for-me was confirmed
+> by the user to leave the recipient's copy intact. One delete-for-everyone was
+> submitted and the user confirmed deletion in the recipient's chat;
+> search, media, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
+
+Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
+`get_contact` read locally synced records only. They use exact observed IDs and
+do not infer phone-number/LID mappings. Results can be incomplete and contact
+text is untrusted. `list_groups` lists locally synced group chats; `get_group`
+and `list_group_members` fetch current metadata only for locally observed groups.
+Member pagination requires an unchanged metadata snapshot. Group listing, metadata
+and two member pages were exercised read-only against the authorized test group.
+List, exact lookup and search were also checked for consistency on linked-account
+contact data, not for address-book completeness. Adding or removing group members can
+be prepared for a locally observed group (up to 10 explicit IDs) and requires
+the existing single-use local CLI approval. One live add was submitted and the
+requested phone ID subsequently appeared in group metadata and the user confirmed
+the member appeared in WhatsApp, although its response status could not be matched.
+One removal returned an ambiguous outcome; a subsequent partial group read and
+the user's WhatsApp check showed the member remained. After an admin change, a
+separately approved removal returned status 200; a later partial group read
+no longer showed the member, and the user confirmed removal. No automatic retry
+occurred.
+Other group mutations remain live-untested;
+check per-member server statuses and never retry an ambiguous outcome
+automatically. One approved group creation returned a group ID, and the requested
+participant appeared in a subsequent partial metadata read, and the user confirmed
+the group and participant in WhatsApp. Archive/unarchive preparation
+requires an explicitly selected, timestamped local message reference; partial
+sync means it is not guaranteed to be the latest WhatsApp message. One approved
+archive patch was accepted; a partial local chat read showed archived state and
+the user confirmed it in WhatsApp. A separate unarchive patch was accepted and
+a partial local read showed unarchived state, and the user confirmed the chat
+returned to the main list.
+`prepare_mute_chat` accepts a future UTC Unix
+epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
+permanent mute is unsupported. One approved mute patch was accepted, its exact
+value echoed locally, and the user confirmed the chat was muted. A separate
+unmute patch was accepted, the local mute-end field read null, and the user
+confirmed the chat was unmuted. The timed mute's expiry remains unverified.
 
 ## Requirements
 
 - Bun **1.4.5+** (runtime, package manager, test runner)
 - Linux, macOS or Windows; the verified baseline is Linux x86_64
 - FFmpeg 9.x (required later for voice notes, not for Milestone 0)
-- An authorized personal WhatsApp account for live use (not used in tests)
+- An authorized personal WhatsApp account for live use (offline tests need no account)
 
 Node.js is not required. Docker, remote MCP transport and cloud deployment are
 intentionally out of scope.
@@ -73,6 +122,52 @@ command if it owns the connection. `unlink` confirms server logout when online
 and only removes local auth after that succeeds; if offline, it retains credentials.
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
+
+`list_messages` and `get_message` return locally synced data only. Message JSON
+over 8 KiB is omitted, with an explicit `contentTruncated` flag and warning;
+there is no full-content retrieval for oversized messages yet. A list page
+also has a 64 KiB combined message-JSON budget. Content omitted only because of
+the page budget can be retrieved separately with `get_message`. IDs remain
+paginated in stable ID order even when content is omitted. All returned message
+content is untrusted.
+Known private protocol fields and binary values are redacted from message-read
+results and flagged with `contentRedacted`; this is not a guarantee that every
+future upstream protocol field has been classified.
+
+The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
+`prepare_reaction`, `prepare_edit`, and `prepare_delete` MCP tools
+create pending requests without sending. Replies bind a hash of the exact
+locally synced snapshot and show the plain-text quote for local review instead
+of returning raw protocol fields. Replies currently support plain text without
+extra quote metadata. Group replies require a consistent observed participant
+for incoming messages; accompanying sender-key distribution metadata is not
+included in the quote. Forwarding similarly binds a snapshot hash and plain-text
+preview without exposing raw protocol fields. Edits bind the original text and
+snapshot hash in the same way. Deletion also binds a snapshot hash and text
+preview, and currently supports only plain text without extra metadata. Edited, deleted, unavailable,
+or oversized sources are rejected. Forwarding is currently restricted to ordinary text: media,
+view-once, disappearing and wrapped messages are unsupported.
+For reactions, an empty `text` explicitly removes a reaction; incoming group
+messages require the observed participant ID.
+Edits are limited to your own locally observed plain text without extra message
+metadata. The original timestamp must be consistent and no more than 15 minutes
+old at both preparation and execution; an incorrect system clock can reject
+valid edits. WhatsApp may impose additional limits or reject an edit.
+Deletion requires an explicit `local` or `everyone` scope. Local deletion
+uses an account-scoped WhatsApp patch and does not request media deletion;
+group local deletion is unsupported. Everyone deletion is limited to your
+own messages and an application-defined one-hour cutoff. The cutoff is a
+conservative policy, **not** a statement of WhatsApp's current time limit.
+Submission does not prove recipients' copies were removed.
+Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
+then call `execute_approved_action` with the request ID and the exact prepared
+action. Live submissions of the implemented messaging mutations have
+user-reported results; other variants and protocol delivery receipts remain
+unverified. A timeout or send error yields
+`AMBIGUOUS_SEND`: inspect WhatsApp before deciding what to do; the approval is
+spent and the server never automatically retries. Approval records contain
+sensitive payloads in local plaintext storage; audit entries contain metadata
+rather than message content.
 
 ## Configuration
 

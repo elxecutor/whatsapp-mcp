@@ -1,8 +1,11 @@
 import {
   type AuthenticationState,
   DisconnectReason,
+  type GroupMetadata,
   initAuthCreds,
   makeCacheableSignalKeyStore,
+  type WAMessage,
+  type WAMessageKey,
 } from "@whiskeysockets/baileys";
 import { AppError, ERROR_CODES } from "../core/errors";
 import type { Logger } from "../core/logger";
@@ -87,6 +90,56 @@ export class WhatsAppLifecycle {
     this.#maxAttempts = options.maxReconnectAttempts ?? 8;
     this.#baseDelay = options.baseReconnectDelayMs ?? 1_000;
     this.#maxDelay = options.maxReconnectDelayMs ?? 60_000;
+  }
+
+  async getGroupMetadata(jid: string): Promise<GroupMetadata> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.groupMetadata) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group metadata connection is not available");
+    }
+    try {
+      return await this.#socket.groupMetadata(jid);
+    } catch (error) {
+      const code = statusCode(error);
+      if (code === 401 || code === 403) {
+        throw new AppError(ERROR_CODES.PERMISSION_DENIED, "Group metadata access was denied");
+      }
+      if (code === 404) throw new AppError(ERROR_CODES.NOT_FOUND, "Group metadata was not found");
+      if (code === 429)
+        throw new AppError(ERROR_CODES.RATE_LIMITED, "Group metadata was rate limited");
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group metadata could not be retrieved");
+    }
+  }
+
+  canUpdateGroupParticipants(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.groupParticipantsUpdate === "function"
+    );
+  }
+
+  canCreateGroup(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.groupCreate === "function"
+    );
+  }
+
+  async createGroup(subject: string, participants: string[]): Promise<GroupMetadata> {
+    if (!this.canCreateGroup() || !this.#socket?.groupCreate) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group creation is unavailable");
+    }
+    return this.#socket.groupCreate(subject, participants);
+  }
+
+  async updateGroupParticipants(
+    jid: string,
+    participants: string[],
+    action: "add" | "remove",
+  ): Promise<Array<{ status: string; jid: string | undefined }>> {
+    if (!this.canUpdateGroupParticipants() || !this.#socket?.groupParticipantsUpdate) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group participant updates are unavailable");
+    }
+    return this.#socket.groupParticipantsUpdate(jid, participants, action);
   }
 
   async start(link = false): Promise<void> {
@@ -307,5 +360,120 @@ export class WhatsAppLifecycle {
         : { lastDisconnectCode: this.#lastDisconnectCode }),
       syncCoverage: this.#options.repository.listSyncCoverage(),
     };
+  }
+
+  /** Does not reconnect, retry, fetch previews, or return message contents. */
+  async sendText(recipient: string, text: string): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Quote only the approved message snapshot; never fetch a link preview. */
+  async sendReply(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, linkPreview: null }, { quoted });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Forward the approved snapshot using Baileys' native forwarding semantics. */
+  async forwardMessage(recipient: string, source: WAMessage): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { forward: source });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Send the approved reaction key and emoji once; empty text removes it. */
+  async sendReaction(
+    recipient: string,
+    key: WAMessageKey,
+    text: string,
+  ): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { react: { key, text } });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Submit a single native Baileys edit; no link preview fetch or retry. */
+  async editText(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { text, edit: key, linkPreview: null });
+    return sent?.key.id ?? undefined;
+  }
+
+  /** Account-scoped deletion uses Baileys app-state patch, not a revoke message. */
+  async deleteForMe(recipient: string, key: WAMessageKey, timestampSeconds: number): Promise<void> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp local deletion is unavailable");
+    }
+    await this.#socket.chatModify(
+      { deleteForMe: { key, timestamp: timestampSeconds, deleteMedia: false } },
+      recipient,
+    );
+  }
+
+  canDeleteForMe(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  canArchiveChat(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  async archiveChat(
+    jid: string,
+    archive: boolean,
+    message: { key: WAMessageKey; messageTimestamp: number },
+  ): Promise<void> {
+    if (!this.canArchiveChat() || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Chat archive is unavailable");
+    }
+    await this.#socket.chatModify({ archive, lastMessages: [message] }, jid);
+  }
+
+  canMuteChat(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.chatModify === "function"
+    );
+  }
+
+  async muteChat(jid: string, muteUntilMs: number | null): Promise<void> {
+    if (!this.canMuteChat() || !this.#socket?.chatModify) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Chat mute is unavailable");
+    }
+    await this.#socket.chatModify({ mute: muteUntilMs }, jid);
+  }
+
+  /** A revoke is distinct from delete-for-me; the server decides whether it applies. */
+  async deleteForEveryone(recipient: string, key: WAMessageKey): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp deletion is unavailable");
+    }
+    const sent = await this.#socket.sendMessage(recipient, { delete: key });
+    return sent?.key.id ?? undefined;
+  }
+
+  canSend(): boolean {
+    return (
+      this.#options.repository.getConnectionState() === "open" &&
+      typeof this.#socket?.sendMessage === "function"
+    );
   }
 }

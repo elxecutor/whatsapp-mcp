@@ -1,0 +1,241 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { errorResult, okResult } from "../../mcp/results";
+import type { WhatsAppRepository } from "../../storage/repository";
+import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
+import {
+  type ChatMutations,
+  chatArchiveActionSchema,
+  chatMuteActionSchema,
+} from "../chats/mutations";
+import {
+  type GroupMutations,
+  groupCreateActionSchema,
+  groupMutationActionSchema,
+} from "../groups/mutations";
+import { MessagingMutations, mutationActionSchema } from "./mutations";
+
+export function registerMessagingMutations(
+  server: McpServer,
+  repository: WhatsAppRepository,
+  lifecycle?: WhatsAppLifecycle,
+  groupMutations?: GroupMutations,
+  chatMutations?: ChatMutations,
+) {
+  const service = new MessagingMutations(
+    repository,
+    lifecycle ?? {
+      canSend: () => false,
+      sendText: async () => {
+        throw new Error("No connection owner");
+      },
+    },
+  );
+  server.registerTool(
+    "prepare_delete",
+    {
+      description:
+        "Prepare deletion with explicit local or everyone scope. Local group deletion and revoking others' messages are unsupported. No deletion occurs until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        scope: z.enum(["local", "everyone"]),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareDelete(args.recipient, args.messageId, args.participant, args.scope),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_edit",
+    {
+      description:
+        "Prepare an edit of an own, locally observed ordinary text message within the conservative 15-minute window. No edit is sent until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        text: z.string().min(1).max(4096),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareEdit(args.recipient, args.messageId, args.participant, args.text),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_reaction",
+    {
+      description:
+        "Prepare a reaction to an exact locally synced message key. Use an empty text string to remove your reaction. No reaction is sent until locally approved.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+        text: z.string().max(64),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareReaction(args.recipient, args.messageId, args.participant, args.text),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_forward",
+    {
+      description:
+        "Prepare a plain text forward with a source preview and snapshot hash; internal protocol secrets are not returned. No message is sent.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        sourceChat: z.string().min(1).max(255),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareForward(args.recipient, args.sourceChat, args.messageId, args.participant),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_reply",
+    {
+      description:
+        "Prepare a reply to locally synced plain text; review its text and snapshot hash locally. Internal protocol secrets are not returned.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        text: z.string().min(1).max(4096),
+        messageId: z.string().min(1).max(255),
+        participant: z.string().max(255).default(""),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(
+          service.prepareReply(args.recipient, args.text, args.messageId, args.participant),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "prepare_send_message",
+    {
+      description:
+        "Prepare, but do not send, a text message. Approval must be granted interactively through the local CLI.",
+      inputSchema: { recipient: z.string().max(255), text: z.string().max(4096) },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(service.prepareSend(args.recipient, args.text));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
+    "execute_approved_action",
+    {
+      description:
+        "Consume a locally approved single-use messaging or group action. Requires the exact original action.",
+      inputSchema: {
+        approvalId: z.string().uuid(),
+        action: z.union([
+          mutationActionSchema,
+          groupMutationActionSchema,
+          groupCreateActionSchema,
+          chatArchiveActionSchema,
+          chatMuteActionSchema,
+        ]),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) => {
+      try {
+        if (args.action.action === "mute_chat") {
+          if (!chatMutations) throw new Error("Chat mutations unavailable");
+          return okResult(await chatMutations.executeMute(args.approvalId, args.action));
+        }
+        if (args.action.action === "archive_chat" || args.action.action === "unarchive_chat") {
+          if (!chatMutations) throw new Error("Chat mutations unavailable");
+          return okResult(await chatMutations.execute(args.approvalId, args.action));
+        }
+        if (args.action.action === "create_group") {
+          if (!groupMutations) throw new Error("Group mutations unavailable");
+          return okResult(await groupMutations.executeCreate(args.approvalId, args.action));
+        }
+        if (args.action.action === "add_members" || args.action.action === "remove_members") {
+          if (!groupMutations) throw new Error("Group mutations unavailable");
+          return okResult(await groupMutations.execute(args.approvalId, args.action));
+        }
+        return okResult(await service.execute(args.approvalId, args.action));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+}

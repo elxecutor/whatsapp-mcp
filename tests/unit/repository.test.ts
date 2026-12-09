@@ -23,14 +23,37 @@ function createRepository(): WhatsAppRepository {
 }
 
 describe("WhatsAppRepository", () => {
+  test("indexes decimal-string message timestamps and rejects unsafe values", () => {
+    const repository = createRepository();
+    for (const [id, timestamp] of [
+      ["valid", "1796754359"],
+      ["invalid", "999999999999999999999999"],
+    ] as const) {
+      repository.saveMessage(
+        {
+          key: { remoteJid: "123@s.whatsapp.net", id, fromMe: true },
+          messageTimestamp: timestamp,
+          message: { conversation: "fixture" },
+        },
+        "event",
+      );
+    }
+    expect(
+      repository.db.query("SELECT timestamp_ms FROM messages WHERE message_id=?").get("valid"),
+    ).toEqual({ timestamp_ms: 1796754359000 });
+    expect(
+      repository.db.query("SELECT timestamp_ms FROM messages WHERE message_id=?").get("invalid"),
+    ).toEqual({ timestamp_ms: null });
+  });
   test("migrations apply once and are forward-compatible", () => {
     const repository = createRepository();
     expect(repository.db.query("SELECT version FROM schema_migrations").all()).toEqual([
       { version: 1 },
+      { version: 2 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 1,
+      n: 2,
     });
   });
 

@@ -2,8 +2,10 @@ import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 import qrcode from "qrcode-terminal";
 import { loadConfig } from "../config";
+import { ApprovalGate } from "../core/approvals";
 import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
+import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { openRepository } from "../storage/runtime";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
@@ -11,6 +13,7 @@ import { ConnectionLock } from "../whatsapp/lock";
 function usage(): never {
   console.error(`Usage:
   bun run cli -- status
+  bun run cli -- approve <request-id>
   bun run cli -- link [--timeout-seconds N]
   bun run cli -- unlink [--yes]
   bun run cli -- purge [--yes]
@@ -37,7 +40,7 @@ async function askConfirmation(message: string, yes: boolean): Promise<boolean> 
 
 async function main(): Promise<void> {
   const [, , command, ...args] = process.argv;
-  if (!command || !["status", "link", "unlink", "purge"].includes(command)) usage();
+  if (!command || !["status", "link", "unlink", "purge", "approve"].includes(command)) usage();
 
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, name: "whatsapp-mcp-cli" });
@@ -50,6 +53,57 @@ async function main(): Promise<void> {
 
   const yes = args.includes("--yes");
   try {
+    if (command === "approve") {
+      if (!stdin.isTTY || !stdout.isTTY || args.length !== 1 || !args[0]) {
+        throw new Error(
+          "Approval requires one request ID and an interactive terminal; no --yes option is accepted.",
+        );
+      }
+      const gate = new ApprovalGate(repository);
+      const request = gate.review(args[0]);
+      if (request.state !== "pending") throw new Error("Approval is no longer pending.");
+      // Older pending requests may embed raw source snapshots in the payload.
+      // Never print their private protocol fields, even to a local terminal.
+      for (const field of ["quotedJson", "sourceJson", "originalJson"]) {
+        const snapshot = request.payload[field];
+        if (typeof snapshot !== "string") continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(snapshot);
+        } catch {
+          throw new Error("Stored source snapshot is malformed; prepare the action again.");
+        }
+        if (containsSensitiveMessageFields(parsed)) {
+          throw new Error(
+            "Stored source contains private protocol fields and cannot be reviewed safely; prepare the action again after it is supported.",
+          );
+        }
+      }
+      // Escape non-ASCII as well as JSON control characters, so untrusted
+      // bidirectional text cannot visually reorder the approval prompt.
+      console.log(
+        JSON.stringify(request, null, 2).replace(
+          /[\u007f-\uffff]/g,
+          (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+      const rl = createInterface({ input: stdin, output: stdout });
+      try {
+        const answer = await rl.question(
+          "Type APPROVE to approve this exact action, or REJECT to reject it: ",
+        );
+        if (answer !== "APPROVE" && answer !== "REJECT") {
+          console.error("No decision recorded.");
+          process.exitCode = 1;
+          return;
+        }
+        gate.decide(request.id, request.digest, answer === "APPROVE" ? "approve" : "reject");
+        console.log(answer === "APPROVE" ? "Approved once." : "Rejected.");
+      } finally {
+        rl.close();
+      }
+      return;
+    }
     if (command === "status") {
       console.log(
         JSON.stringify(

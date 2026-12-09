@@ -93,6 +93,97 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.ok).toBe(true);
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
+
+      expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
+      expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
+      expect(listed.tools.some((tool) => tool.name === "prepare_reply")).toBe(true);
+      for (const name of ["list_contacts", "search_contacts", "get_contact"]) {
+        expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
+          true,
+        );
+      }
+      for (const name of [
+        "prepare_add_members",
+        "prepare_remove_members",
+        "prepare_create_group",
+        "prepare_archive_chat",
+        "prepare_unarchive_chat",
+        "prepare_mute_chat",
+      ]) {
+        const tool = listed.tools.find((entry) => entry.name === name);
+        expect(tool?.annotations?.readOnlyHint).toBe(false);
+        expect(tool?.annotations?.destructiveHint).toBe(true);
+      }
+      expect(listed.tools.some((tool) => tool.name === "approve")).toBe(false);
+      const absentQuote = await client.callTool({
+        name: "prepare_reply",
+        arguments: {
+          recipient: "456@s.whatsapp.net",
+          text: "fixture",
+          messageId: "absent",
+        },
+      });
+      expect(absentQuote.isError).toBe(true);
+      const absentContent = (absentQuote as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(absentContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      expect(listed.tools.some((tool) => tool.name === "prepare_forward")).toBe(true);
+      const absentForward = await client.callTool({
+        name: "prepare_forward",
+        arguments: {
+          recipient: "789@s.whatsapp.net",
+          sourceChat: "456@s.whatsapp.net",
+          messageId: "absent",
+        },
+      });
+      expect(absentForward.isError).toBe(true);
+      const forwardContent = (absentForward as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(forwardContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      expect(listed.tools.some((tool) => tool.name === "prepare_reaction")).toBe(true);
+      const absentReaction = await client.callTool({
+        name: "prepare_reaction",
+        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "👍" },
+      });
+      expect(absentReaction.isError).toBe(true);
+      const reactionContent = (absentReaction as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(reactionContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      expect(listed.tools.some((tool) => tool.name === "prepare_edit")).toBe(true);
+      const absentEdit = await client.callTool({
+        name: "prepare_edit",
+        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "fixture" },
+      });
+      expect(absentEdit.isError).toBe(true);
+      const editContent = (absentEdit as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(editContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      expect(listed.tools.some((tool) => tool.name === "prepare_delete")).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "prepare_delete")?.annotations?.destructiveHint,
+      ).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "execute_approved_action")?.annotations
+          ?.destructiveHint,
+      ).toBe(true);
+      const absentDelete = await client.callTool({
+        name: "prepare_delete",
+        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", scope: "local" },
+      });
+      expect(absentDelete.isError).toBe(true);
+      const deleteContent = (absentDelete as { content?: Array<{ text?: string }> }).content;
+      expect(JSON.parse(deleteContent?.[0]?.text ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
     } finally {
       await client.close();
     }

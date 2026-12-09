@@ -2,6 +2,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Config } from "../config";
 import type { Logger } from "../core/logger";
 import type { RuntimeInfo } from "../core/runtime";
+import { registerChatMutations } from "../modules/chats/mutation-tools";
+import { ChatMutations } from "../modules/chats/mutations";
+import { registerContactReads } from "../modules/contacts/tools";
+import { registerGroupMutations } from "../modules/groups/mutation-tools";
+import { GroupMutations } from "../modules/groups/mutations";
+import { registerGroupReads } from "../modules/groups/tools";
+import { registerMessagingMutations } from "../modules/messaging/mutation-tools";
+import { registerMessagingReads } from "../modules/messaging/tools";
 import type { WhatsAppRepository } from "../storage/repository";
 import { SERVER_NAME, SERVER_VERSION } from "../version";
 import type { WhatsAppLifecycle } from "../whatsapp/lifecycle";
@@ -46,6 +54,20 @@ export function createServer(deps: ServerDependencies): McpServer {
   });
   if (deps.repository) {
     registerConnectionStatusTool(server, deps.repository, deps.lifecycle);
+    registerMessagingReads(server, deps.repository, deps.config.maxPageSize);
+    const groupMutations = new GroupMutations(deps.repository, deps.lifecycle);
+    const chatMutations = new ChatMutations(deps.repository, deps.lifecycle);
+    registerMessagingMutations(
+      server,
+      deps.repository,
+      deps.lifecycle,
+      groupMutations,
+      chatMutations,
+    );
+    registerGroupMutations(server, groupMutations);
+    registerChatMutations(server, chatMutations);
+    registerContactReads(server, deps.repository, deps.config.maxPageSize);
+    registerGroupReads(server, deps.repository, deps.config.maxPageSize, deps.lifecycle);
   }
 
   return server;
