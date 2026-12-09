@@ -56,8 +56,8 @@ returned to the main list.
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
 permanent mute is unsupported. One approved mute patch was accepted, its exact
 value echoed locally, and the user confirmed the chat was muted. A separate
-unmute patch was accepted and the local mute-end field read null; UI
-confirmation and the timed mute's duration remain unverified.
+unmute patch was accepted, the local mute-end field read null, and the user
+confirmed the chat was unmuted. The timed mute's expiry remains unverified.
 
 ## Requirements
 
