@@ -24,16 +24,18 @@ SQLite FTS5.
 > submitted and the user confirmed deletion in the recipient's chat;
 > CLI-approved test sends for PNG, PDF, MP4 and Ogg and incoming-media downloads
 > for JPEG, PDF, PNG, MP4 and Ogg were exercised against the dedicated test group. The
-> user confirmed PNG, MP4, PDF and the corrected Ogg send appeared. A CLI-
-> approved JPEG send was submitted; its receipt remains unconfirmed. Incoming
+> user confirmed PNG, MP4, PDF, the corrected Ogg send, and the JPEG send
+> appeared. Incoming
 > PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
 > and PDF downloads were also verified and removed. Voice notes and status are
 > not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
-Milestone 5 is in progress; its offline checks pass, but live verification is
-partial. `list_media` and `get_media_metadata` read
+Milestone 5 media transfer verification is complete for supported formats;
+document extraction remains offline-tested, while optional `analyze_media` is
+not implemented because no analysis backend/client is configured.
+`list_media` and `get_media_metadata` read
 bounded metadata from locally synced, safely indexed messages; metadata is
 sender-declared and may be incomplete. They do not download media or expose
 media keys or URLs. `download_media` fetches a supported original to the
@@ -57,8 +59,9 @@ were each submitted one additional time. After the user reported Ogg was not
 visible, the Ogg MIME was corrected to Baileys' canonical Opus type and that
 test was submitted once; the user confirmed it appeared. Live downloads cover
 JPEG, PDF, PNG, MP4 and Ogg; the incoming copies were verified with mode
-`0600`, not opened, and removed. A CLI-approved JPEG send was submitted, but
-its synced record is `PENDING` and receipt is unconfirmed.
+`0600`, not opened, and removed. A CLI-approved JPEG send was submitted, and
+the user confirmed it appeared. Its synced record remains `PENDING`, Baileys'
+initial local status rather than evidence of failed delivery.
 The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
 instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME.
 `extract_document_text` extracts
