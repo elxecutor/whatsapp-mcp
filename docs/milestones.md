@@ -191,8 +191,8 @@ Using the user-authorized test account on 2026-12-08:
 - A user-authorized live unlink sent the logout request and the CLI reported
   local credential removal. A read-only database check found zero credential
   and signal-key rows and `logged_out` state. The CLI then exited with a
-  late-event/closed-database exception. Remote removal has not yet been
-  independently confirmed in Linked Devices, and relinking is pending.
+  late-event/closed-database exception. The user subsequently confirmed the
+  device no longer appeared in Linked Devices. Relinking with the fix is pending.
 
 Shutdown remediation: socket events are now ignored after stop/unlink or socket
 replacement, preventing late callbacks from touching a closed database or
@@ -215,9 +215,11 @@ was consumed during successful pairing. If concerned, remove this companion
 device from WhatsApp's Linked Devices.
 
 Baileys 7.1.1 declares Node >=20, while this project is constrained to Bun.
-Live pairing, event ingestion and restart have now been demonstrated under Bun,
-but unlink remains unverified. The live test proves only the account/session and
-events observed during this run, not complete history or general reliability.
+Live pairing, event ingestion and restart have been demonstrated under Bun.
+User-confirmed remote device removal was observed after a logout request, but
+the old CLI crashed during shutdown; relinking with the fix remains pending.
+The live test proves only the account/session and events observed during this
+run, not complete history or general reliability.
 
 ### Remaining risks / next
 
@@ -225,9 +227,9 @@ events observed during this run, not complete history or general reliability.
   hardening at Milestone 9.
 - Local auth and messages are plaintext inside a permission-restricted data
   directory.
-- `unlink` remains untested online; obtain separate approval before invoking it.
-- Confirm whether to defer online unlink and proceed to Milestone 2, or test
-  unlink first. Do not silently log out the linked test device.
+- Relink with the shutdown fix and verify the connection and clean shutdown.
+- The revised interactive unlink confirmation path has offline tests only; do
+  not repeat remote logout without separate approval.
 
 ---
 
@@ -333,7 +335,8 @@ chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
 The stated Milestone 2 gate is met for the implemented scope. Other group-message
 variants have not all been separately validated live. Milestone 1 remains in
-progress because remote unlink is unverified. The documented restrictions remain.
+progress because relinking after the live unlink and shutdown fix is pending.
+The documented restrictions remain.
 
 Group-reply preparation initially rejected an incoming text with accompanying
 sender-key distribution metadata. It now permits that metadata only for group

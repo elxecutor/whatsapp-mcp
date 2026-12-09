@@ -7,7 +7,8 @@ SQLite FTS5.
 > **Project status: Milestone 2 gate verified for the implemented scope.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
 > implemented. QR linking, restart and message receipt were exercised with an
-> authorized test account; remote unlink remains unverified.
+> authorized test account. A live unlink request removed local credentials and
+> the user confirmed the device disappeared; relinking after the fix is pending.
 > Read-only chat/message tools are available for synced data. One approved text
 > send was submitted live and the user reported receipt; a protocol delivery
 > receipt was not independently confirmed. One quoted reply was submitted live;
