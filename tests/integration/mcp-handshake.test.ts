@@ -105,6 +105,25 @@ describe("MCP stdio handshake", () => {
       expect(payload.data.runtime.webCrypto).toBe(true);
       expect(payload.data.safety.readOnlyByDefault).toBe(true);
 
+      const semanticSearch = await client.callTool({
+        name: "semantic_search",
+        arguments: { query: "a message about a meeting" },
+      });
+      const semanticText = (semanticSearch as { content?: Array<{ type: string; text?: string }> })
+        .content?.[0]?.text;
+      expect(semanticSearch.isError).toBe(true);
+      expect(JSON.parse(semanticText ?? "{}")).toMatchObject({
+        ok: false,
+        error: {
+          code: "UNSUPPORTED",
+          details: {
+            backendConfigured: false,
+            vectorIndexConfigured: false,
+            lexicalAlternative: "search_messages",
+          },
+        },
+      });
+
       const connectionResult = await client.callTool({
         name: "connection_status",
         arguments: {},

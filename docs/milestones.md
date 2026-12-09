@@ -1053,12 +1053,43 @@ limitations, not claims of verified behavior.
 
 ---
 
-## Milestone 8 — P2: semantic search and multi-client local operation — **not started**
+## Milestone 8 — P2: semantic search and multi-client local operation — **in progress**
 
 Dependencies: Milestones 1–9 (lexical search, storage).
 
-Gate: semantic retrieval evaluation, disabled-backend behavior, concurrent client
-isolation/locking and clean shutdown tested.
+### Initial slice
+
+- Added the `semantic_search` MCP tool with input validation, read-only
+  annotations, and a structured `UNSUPPORTED` response when no local embedding
+  backend and vector index are configured. The error points callers to
+  `search_messages`; no lexical result is mislabeled as semantic.
+- MCP integration test invokes the tool and checks the error code and backend
+  state. `bun test tests/integration/mcp-handshake.test.ts` passed (1 test,
+  78 assertions); full `bun test` passed (199 passed, 1 skipped, 0 failed).
+  `bun run typecheck`, `bun run lint`, `bun run smoke:mcp`, and
+  `git diff --check` also passed.
+- The repository's exclusive local lock continues to enforce a single owner;
+  this is not concurrent MCP-client support. There is no private local IPC,
+  owner service, or frontend protocol. Documented single-client mode remains
+  the current limitation. Existing `tests/unit/lock.test.ts` verifies that a
+  second lock owner conflicts while the first holds the lock, release permits
+  acquisition, and malformed locks are not removed; this does not verify
+  concurrent MCP frontend isolation or end-to-end clean shutdown.
+
+### Remaining acceptance work
+
+- Implement an explicitly configured local-only embedding backend and
+  replaceable vector index; keep lexical search available when disabled.
+- Index eligible ordinary text/transcripts with transactional edit/delete
+  consistency, coverage and model/version metadata; report partial sync.
+- Evaluate semantic retrieval against a labeled query set and test disabled,
+  timeout, malformed-vector, migration, and deletion behavior.
+- Decide/implement private local IPC owner/frontend architecture only if
+  concurrent clients are required; otherwise document and test exclusive
+  single-client operation and clean shutdown.
+
+Gate remains open until semantic retrieval is implemented/evaluated and the
+single-client/concurrency limitation has verified clean-shutdown coverage.
 
 ---
 

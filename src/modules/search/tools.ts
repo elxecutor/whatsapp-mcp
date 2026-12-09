@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { AppError, ERROR_CODES } from "../../core/errors";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import { MessageSearch } from "./messages";
@@ -12,6 +13,42 @@ export function registerMessageSearch(
 ) {
   const search = new MessageSearch(repository);
   const metadata = new MetadataSearch(repository);
+  server.registerTool(
+    "semantic_search",
+    {
+      description:
+        "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no embedding backend or vector index is configured; use search_messages for lexical search.",
+      inputSchema: {
+        query: z.string().min(1).max(256),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(Math.min(50, maxPageSize))
+          .default(Math.min(50, maxPageSize)),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () =>
+      errorResult(
+        new AppError(
+          ERROR_CODES.UNSUPPORTED,
+          "Semantic search is unavailable: no local embedding backend is configured",
+          {
+            details: {
+              backendConfigured: false,
+              vectorIndexConfigured: false,
+              lexicalAlternative: "search_messages",
+            },
+          },
+        ),
+      ),
+  );
   server.registerTool(
     "search_messages",
     {
