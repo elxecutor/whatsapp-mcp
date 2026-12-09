@@ -24,7 +24,7 @@ SQLite FTS5.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
-Milestone 3 is in progress: `list_contacts`, `search_contacts`, and
+Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
 do not infer phone-number/LID mappings. Results can be incomplete and contact
 text is untrusted. `list_groups` lists locally synced group chats; `get_group`
@@ -45,8 +45,8 @@ occurred.
 Other group mutations remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. One approved group creation returned a group ID, and the requested
-participant appeared in a subsequent partial metadata read; user confirmation
-remains pending. Archive/unarchive preparation
+participant appeared in a subsequent partial metadata read, and the user confirmed
+the group and participant in WhatsApp. Archive/unarchive preparation
 requires an explicitly selected, timestamped local message reference; partial
 sync means it is not guaranteed to be the latest WhatsApp message. One approved
 archive patch was accepted; a partial local chat read showed archived state and

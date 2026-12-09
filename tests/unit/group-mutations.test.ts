@@ -253,4 +253,36 @@ describe("approved group participant mutations", () => {
       f.db.close();
     }
   });
+
+  test("surfaces bounded upstream permission status while keeping outcome ambiguous and approval spent", async () => {
+    let calls = 0;
+    const f = setup({
+      canUpdateGroupParticipants: () => true,
+      updateGroupParticipants: async () => {
+        calls++;
+        throw { output: { statusCode: 403, payload: { secret: "private-upstream-data" } } };
+      },
+    });
+    try {
+      const p = f.service.prepare("remove_members", "123@g.us", ["1@lid"]);
+      f.gate.decide(p.approval.id, p.approval.digest, "approve");
+      let observed: unknown;
+      try {
+        await f.service.execute(p.approval.id, p.action);
+      } catch (error) {
+        observed = error;
+      }
+      expect(observed).toMatchObject({
+        code: "AMBIGUOUS_SEND",
+        details: { reportedStatusCode: 403 },
+      });
+      expect(JSON.stringify(observed)).not.toContain("private-upstream-data");
+      await expect(f.service.execute(p.approval.id, p.action)).rejects.toMatchObject({
+        code: "APPROVAL_REPLAYED",
+      });
+      expect(calls).toBe(1);
+    } finally {
+      f.db.close();
+    }
+  });
 });

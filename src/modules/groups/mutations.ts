@@ -14,6 +14,22 @@ const participants = z
   .min(1)
   .max(10)
   .refine((ids) => new Set(ids).size === ids.length);
+function reportedStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const output = "output" in error ? error.output : undefined;
+  const candidate =
+    output && typeof output === "object" && "statusCode" in output
+      ? output.statusCode
+      : "statusCode" in error
+        ? error.statusCode
+        : undefined;
+  return typeof candidate === "number" &&
+    Number.isInteger(candidate) &&
+    candidate >= 100 &&
+    candidate <= 599
+    ? candidate
+    : undefined;
+}
 export const groupMutationActionSchema = z.strictObject({
   action: z.enum(["add_members", "remove_members"]),
   recipient: group,
@@ -111,6 +127,7 @@ export class GroupMutations {
     }
     const approved = groupCreateActionSchema.parse(this.gate.consume(id, parsed.data));
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let dispatchPending = true;
     try {
       const result = await Promise.race([
         this.mutator.createGroup(approved.payload.subject, approved.payload.participants),
@@ -118,6 +135,7 @@ export class GroupMutations {
           timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
         }),
       ]);
+      dispatchPending = false;
       if (!result || !group.safeParse(result.id).success)
         throw new Error("invalid creation response");
       this.audit(id, "create_group", "submitted");
@@ -127,15 +145,17 @@ export class GroupMutations {
         warning:
           "The returned group ID does not confirm every requested participant joined. Inspect group membership before further action.",
       };
-    } catch {
+    } catch (error) {
       try {
         this.audit(id, "create_group", "ambiguous");
       } catch {
         /* approval remains consumed */
       }
+      const code = dispatchPending ? reportedStatus(error) : undefined;
       throw new AppError(
         ERROR_CODES.AMBIGUOUS_SEND,
         "Group creation outcome is unknown. Do not retry automatically; inspect WhatsApp first.",
+        code === undefined ? {} : { details: { reportedStatusCode: code } },
       );
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -153,6 +173,7 @@ export class GroupMutations {
     const approved = this.gate.consume(id, parsed.data);
     const action = groupMutationActionSchema.parse(approved);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let dispatchPending = true;
     try {
       const rows = await Promise.race([
         this.mutator.updateGroupParticipants(
@@ -164,6 +185,7 @@ export class GroupMutations {
           timer = setTimeout(() => reject(new Error("dispatch timeout")), this.timeoutMs);
         }),
       ]);
+      dispatchPending = false;
       if (!Array.isArray(rows) || rows.length > 100)
         throw new Error("invalid participant response");
       const results = action.payload.participants.map((jid) => {
@@ -198,15 +220,17 @@ export class GroupMutations {
         warning:
           "Statuses are server-reported; null means missing or inconsistent. Unmatched IDs are not assumed to identify requested participants. Inspect the group before further action.",
       };
-    } catch {
+    } catch (error) {
       try {
         this.audit(id, action.action, "ambiguous");
       } catch {
         /* approval remains consumed */
       }
+      const code = dispatchPending ? reportedStatus(error) : undefined;
       throw new AppError(
         ERROR_CODES.AMBIGUOUS_SEND,
         "Group update outcome is unknown. Do not retry automatically; inspect the group first.",
+        code === undefined ? {} : { details: { reportedStatusCode: code } },
       );
     } finally {
       if (timer !== undefined) clearTimeout(timer);

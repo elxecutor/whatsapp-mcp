@@ -351,7 +351,7 @@ live send/reply and each supported mutation tested separately.
 
 ---
 
-## Milestone 3 — P1: contacts and groups — **in progress**
+## Milestone 3 — P1: contacts and groups — **verified**
 
 Dependencies: Milestones 1–2 (approval system).
 
@@ -383,8 +383,7 @@ Network failures, permission errors, malformed responses and timeouts fail close
 and `bun run smoke:mcp` passed. In a read-only live check against the authorized
 test group, its local listing and live subject matched; two one-member pages
 returned distinct members with partial-data warnings. No identifiers, member
-details or group settings were recorded in this ledger. Live group mutations
-and the milestone gate remain pending.
+details or group settings were recorded in this ledger.
 
 `prepare_add_members` and `prepare_remove_members` now bind the exact locally
 observed group and 1–10 explicit, distinct participant JIDs to the existing
@@ -423,7 +422,7 @@ No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
 read no longer included the participant. The user confirmed removal in WhatsApp.
-Live group creation user confirmation and mute-duration confirmation remain pending.
+The timed mute's exact expiry remains unverified.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
@@ -435,7 +434,8 @@ and are not retried. Offline verification: `bun run typecheck`, `bun run lint`,
 `git diff --check` passed. A separately authorized and CLI-approved live
 creation was submitted once; Baileys returned a group ID, the locally synced
 chat showed the requested subject, and a subsequent partial metadata read
-contained the requested phone ID. User confirmation remains pending. No group
+contained the requested phone ID. The user confirmed the group and participant
+in WhatsApp. No group
 identifier, participant identifier, or invite material is recorded here.
 
 `prepare_archive_chat` and `prepare_unarchive_chat` bind an explicit locally
@@ -475,6 +475,20 @@ timed mute's actual expiry remains unverified because it was unmuted early.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
+
+Gate result: verified for the implemented scope. Contact list, lookup and search
+were checked for linked-account consistency; group metadata and member pages
+were checked live; separately approved add, remove, create, archive, unarchive,
+mute and unmute were submitted with the user-confirmed outcomes above. Offline
+fixtures cover account scoping, observed identity fields, group roles, approval
+binding, replay and ambiguous outcomes. The final regression passed
+`bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`, `bun test`
+(132 passed, 746 assertions), `bun run smoke:mcp`, and `git diff --check`.
+Explicit upstream numeric error status, when present during group dispatch, is
+returned as bounded `reportedStatusCode` detail while retaining
+`AMBIGUOUS_SEND` and the no-retry rule. This is not a diagnosis of the earlier
+ambiguous removal. Remaining limitations include partial sync, no inferred
+identity mappings, unverified timed-mute expiry, and unverified client variants.
 
 ---
 
