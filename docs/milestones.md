@@ -993,7 +993,7 @@ contained that same ID. The user confirmed the recipient account displayed
 “Yooo” as a status from the test account, but reported that it does not appear
 in the sender account’s own “My Status” view. Recipient visibility is therefore
 verified by user report; sender-side feed synchronization remains unresolved.
-No further publication was attempted. Important verification limitation:
+Important verification limitation:
 pinned `messages-send.js` calls `emitOwnMessage(fullMsg)` after
 `relayMessageInternal` returns (`sendMessage` lines 1510–1520); with
 `emitOwnEvents`, this feeds `upsertMessage` into the local event/cache
@@ -1006,17 +1006,19 @@ includes image/video uploads, and its common relay derives media type before
 entering the shared group/status branch, where explicit `statusJidList` is
 resolved (see [docs/status-sender-visibility.md](status-sender-visibility.md)).
 This is evidence that image/video can use the same API path, not evidence of
-live server acceptance or recipient rendering. Only text status has been
-live-tested. Live image/video publication was not attempted; the local
-JPEG/PNG/MP4 and 10 MiB checks do not verify video codec or duration.
+live server acceptance or recipient rendering. At that point only text had
+been live-tested; the live media tests followed below. The local JPEG/PNG/MP4
+and 10 MiB checks do not verify video codec or duration.
 
 After fresh, separate interactive CLI approvals, one JPEG status (343 bytes)
 and one H.264 MP4 status (1 s, 1,666 bytes) were each submitted once to the
 same explicitly selected audience JID. The server returned `submitted` for
 the image (`3EB0FF63BDB677699CBBCB`) and video (`3EB0B5516CFFBFBCF30A88`).
-Recipient visibility for these media statuses has not yet been independently
-confirmed; do not treat `submitted` or the local optimistic status cache as
-delivery proof.
+The user subsequently confirmed seeing three statuses (the two media statuses
+and “Yooo”) from the test account on the recipient account. Recipient
+visibility is user-confirmed for the tested text/image/video types; sender-side
+“My Status” visibility remains unresolved. Do not treat `submitted` or the
+local optimistic status cache as delivery proof.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
@@ -1035,9 +1037,8 @@ visibility confirmed by the user. The sender-side “My Status” discrepancy
 remains unresolved. Reply/delete/viewer tests are not applicable without further
 upstream evidence.
 
-Remaining gate: confirm whether the recipient can see each image/video status;
-the current interface has no independent status-feed/viewer readback. The
-sender account's own “My Status” discrepancy remains unresolved. Use source
+Remaining gate: investigate the sender account's own “My Status” discrepancy;
+the current interface has no independent sender-feed readback. Use source
 evidence or non-mutating diagnostics first; do not republish without a new
 explicit approval. Reply, delete and viewer operations remain unsupported; do
 not live-test them absent new upstream evidence.
