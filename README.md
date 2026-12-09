@@ -36,8 +36,8 @@ SQLite FTS5.
 > video status preparation are available. Publication requires an explicit
 > audience JID list and trusted single-use CLI approval. One approved live text
 > status was submitted to one explicit JID and its status ID appeared in the
-> local cache; the user confirmed it was visible in their own Updates → My
-> Status. Recipient-side visibility/delivery remains unknown.
+> local cache. The user confirmed the recipient saw it from the test account,
+> but it did not appear in the sender's own My Status; cause is unverified.
 > Reply/delete/viewer capabilities remain unsupported.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).

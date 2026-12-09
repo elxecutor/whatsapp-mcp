@@ -988,13 +988,12 @@ and returns delivery as unknown. No status is fetched or marked viewed by
 reads. One live text status was prepared for the exact user-supplied number,
 resolved to one locally observed JID, and approved through the interactive
 CLI. The approved action was executed once and returned `submitted` with
-message ID `3EB0C3644609D3CBDC4365`; a subsequent local status-cache read
-contained that same ID. The user did not see that first attempt in their own
-Updates view. After the user supplied a different explicit audience number, a
-second, separately prepared and trusted-CLI-approved publication returned
-`submitted` with message ID `3EB099BEC5D5545E3C7EDF`; a local cache read found
-that exact ID, and the user confirmed this second status was visible in their
-own Updates → My Status. Recipient-side delivery/visibility remains unknown.
+message ID `3EB099BEC5D5545E3C7EDF`; a subsequent local status-cache read
+contained that same ID. The user confirmed the recipient account displayed
+“Yooo” as a status from the test account, but reported that it does not appear
+in the sender account’s own “My Status” view. Recipient visibility is therefore
+verified by user report; sender-side feed synchronization remains unresolved.
+No further publication was attempted.
 
 Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
 pagination, author binding, expiry and text/image/video metadata.
@@ -1008,14 +1007,16 @@ status-viewer access returns `UNSUPPORTED`. Full regression after this slice:
 typecheck, lint, MCP smoke and `git diff --check` pass. A live cached list
 returned ten statuses and a live exact-ID retrieval succeeded without
 downloading media or returning status text in the verification evidence. The
-text publication was submitted, appeared in the local cache and was confirmed
-visible by the user in Updates → My Status. Reply/delete/viewer tests are not
-applicable without further upstream evidence.
+live publication outcome is submitted, locally observed, and recipient
+visibility confirmed by the user. The sender-side “My Status” discrepancy
+remains unresolved. Reply/delete/viewer tests are not applicable without further
+upstream evidence.
 
-Remaining verification: live image/video status publication and independent
-recipient-side visibility have not been tested. Text publication is live
-verified by the user's own Updates view. Reply, delete and viewer operations
-remain unsupported; do not live-test them absent new upstream evidence.
+Remaining gate: investigate why the sender account's own “My Status” view does
+not show a recipient-visible status. Use source evidence or non-mutating
+diagnostics first; do not republish to troubleshoot without a new explicit
+approval. Reply, delete and viewer operations remain unsupported; do not
+live-test them absent new upstream evidence.
 
 ---
 
