@@ -781,26 +781,30 @@ Current offline regression: `bun run typecheck`, `bun run lint`,
 
 ---
 
-## Milestone 6 — P1: voice notes — **in progress**
+## Milestone 6 — P1: voice notes — **verified**
 
 Dependencies: Milestones 1–2 and 5 (**verified**).
 
 ### Plan
 
-1. Implement account-scoped PTT-only listing and safe original download. **Done
-   offline; live voice-note download pending.**
+1. Implement account-scoped PTT-only listing and safe original download. **Offline
+   and authorized live incoming-note listing/download verified.**
 2. Add bounded FFmpeg conversion and an explicitly local, configurable
    Whisper-compatible transcription backend; cover fixture, conversion,
-   timeout and missing-backend behavior. **Implemented/offline tested; no real
-   backend configured for model transcription.**
+   timeout and missing-backend behavior. **Offline Whisper-client behavior and
+    actual local Hex/Parakeet recognition verified; no Whisper HTTP endpoint
+    configured.**
 3. Store transcript with language/model version and message identity; index it
    safely and expose transcription with coverage/provenance. **Storage, FTS5
-   indexing and tool path implemented; live model test pending.**
+    indexing and tool path implemented; live transcription and stored transcript
+    retrieval verified.**
 4. Add client/local-backend disclosure for summarize/translate and CLI-approved
    `prepare_send_audio`. **Client-disclosure tools and approval-bound Ogg/PTT
    send implemented and offline tested.**
 5. Run authorized live receive/download, transcription where a local backend is
    configured, and approved voice-note send tests. Never retry ambiguous sends.
+   **Live send approved and submitted; user confirmed receipt of the Brown Fox
+   test audio.**
 
 ### Current progress (2026-12-09)
 
@@ -818,9 +822,9 @@ binding, PTT-only download, and the existing content checks. MCP handshake
 checks the list/download tool annotations. The pinned Baileys 7.1.1 type
 declares `audioMessage.ptt?: boolean`. Environment probe: FFmpeg 9.1 and
 ffprobe are installed; the private Ogg fixture probes as mono Opus, 48 kHz,
-1.0065 seconds. Neither `whisper` nor `whisper-cli` is installed. No live voice
-note was downloaded or sent; no actual speech model result or live transcription
-is claimed.
+1.0065 seconds. The initial environment probe found no `whisper` or
+`whisper-cli`; the later Hex backend setup and live verification are recorded
+below.
 
 `summarize_voice_note` and `translate_voice_note` return a locally stored
 transcript for the MCP client and explicitly disclose `execution=mcp_client`,
@@ -908,10 +912,10 @@ executed once. `execute_approved_action` returned `status=submitted` and message
 ID `3EB0AC982D6789FB35B3C5`; the sent source fixture was removed afterwards.
 `list_voice_notes` now shows that exact message in the test group as `fromMe=true`,
 `ptt=true` (19,466 bytes, 2026-12-09 19:35:51 UTC). `get_message` confirms the
-outgoing Ogg/PTT metadata and status `PENDING`. This verifies trusted approval,
-single-use dispatch and local outgoing indexing; delivery/receipt is not yet
-verified. Baileys reports delivery as unknown on submission, and no server or
-recipient receipt has been observed.
+outgoing Ogg/PTT metadata and status `PENDING`. The user subsequently confirmed
+receipt of the test audio containing the Brown Fox phrase. Thus the authorized
+live PTT round trip is user-confirmed, although no protocol-level delivery ACK
+was observed in the local database.
 
 `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
 result provenance is labelled `hex-cli-local`. It does not expose a network
@@ -928,8 +932,10 @@ assertions across 42 files), `bun run smoke:mcp` (handshake lists all five
 voice-note operations; SQLite FTS5 available), and `git diff --check` pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
-tests; approved live audio/voice-note round trip where supported. No gate
-criterion is complete based on mocks alone.
+tests; approved live audio/voice-note round trip where supported. **Verified**
+with the local Hex/Parakeet backend and user-confirmed receipt. The separate
+Whisper-compatible HTTP backend remains unconfigured; Parakeet is not Whisper,
+and protocol-level delivery acknowledgment was not observed.
 
 ---
 
