@@ -13,6 +13,8 @@ const plainMessageText = `CASE
   WHEN json_valid(message_json) THEN
     CASE
       WHEN json_extract(message_json, '$.key.isViewOnce') IS 1 THEN NULL
+      WHEN json_type(message_json, '$.message.extendedTextMessage.contextInfo.expiration') IS NOT NULL
+        OR json_type(message_json, '$.message.extendedTextMessage.contextInfo.ephemeralSettingTimestamp') IS NOT NULL THEN NULL
       WHEN json_type(message_json, '$.message.conversation')='text'
         THEN json_extract(message_json, '$.message.conversation')
       WHEN json_type(message_json, '$.message.extendedTextMessage.text')='text'
@@ -31,6 +33,57 @@ const searchInsert = `
     AND length(CAST(message_json AS BLOB))<=24000
     AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
 `;
+// Index only allowlisted attachment fields; never index URLs, keys, binary
+// values, quoted messages, view-once content or wrapped message envelopes.
+const attachmentType = `CASE WHEN json_valid(message_json) THEN CASE
+  WHEN json_extract(message_json, '$.key.isViewOnce') IS 1 THEN NULL
+  WHEN json_type(message_json, '$.message.imageMessage')='object'
+    AND json_extract(message_json, '$.message.imageMessage.viewOnce') IS NOT 1
+    AND json_type(message_json, '$.message.imageMessage.contextInfo.expiration') IS NULL
+    AND json_type(message_json, '$.message.imageMessage.contextInfo.ephemeralSettingTimestamp') IS NULL THEN 'image'
+  WHEN json_type(message_json, '$.message.videoMessage')='object'
+    AND json_extract(message_json, '$.message.videoMessage.viewOnce') IS NOT 1
+    AND json_type(message_json, '$.message.videoMessage.contextInfo.expiration') IS NULL
+    AND json_type(message_json, '$.message.videoMessage.contextInfo.ephemeralSettingTimestamp') IS NULL THEN 'video'
+  WHEN json_type(message_json, '$.message.documentMessage')='object'
+    AND json_extract(message_json, '$.message.documentMessage.viewOnce') IS NOT 1
+    AND json_type(message_json, '$.message.documentMessage.contextInfo.expiration') IS NULL
+    AND json_type(message_json, '$.message.documentMessage.contextInfo.ephemeralSettingTimestamp') IS NULL THEN 'document'
+  WHEN json_type(message_json, '$.message.audioMessage')='object'
+    AND json_extract(message_json, '$.message.audioMessage.viewOnce') IS NOT 1
+    AND json_type(message_json, '$.message.audioMessage.contextInfo.expiration') IS NULL
+    AND json_type(message_json, '$.message.audioMessage.contextInfo.ephemeralSettingTimestamp') IS NULL THEN 'audio'
+  ELSE NULL END ELSE NULL END`;
+const boundedJsonText = (path: string, max: number) => `CASE
+  WHEN json_type(message_json, '${path}')='text'
+    AND length(CAST(json_extract(message_json, '${path}') AS BLOB))<=${max}
+  THEN json_extract(message_json, '${path}') ELSE '' END`;
+const attachmentName = `CASE (${attachmentType})
+  WHEN 'document' THEN ${boundedJsonText("$.message.documentMessage.fileName", 512)}
+  WHEN 'video' THEN ${boundedJsonText("$.message.videoMessage.fileName", 512)}
+  WHEN 'audio' THEN ${boundedJsonText("$.message.audioMessage.fileName", 512)}
+  ELSE '' END`;
+const attachmentCaption = `CASE (${attachmentType})
+  WHEN 'image' THEN ${boundedJsonText("$.message.imageMessage.caption", 8192)}
+  WHEN 'video' THEN ${boundedJsonText("$.message.videoMessage.caption", 8192)}
+  WHEN 'document' THEN ${boundedJsonText("$.message.documentMessage.caption", 8192)}
+  ELSE '' END`;
+const attachmentSelect = `
+  SELECT account_id,chat_jid,message_id,participant_jid,${attachmentType},
+    ${attachmentName},${attachmentCaption}
+  FROM messages WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
+    AND (${attachmentType}) IS NOT NULL
+`;
+const attachmentInsert = `
+  INSERT INTO attachment_fts(account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
+  ${attachmentSelect} AND account_id=NEW.account_id AND chat_jid=NEW.chat_jid
+    AND message_id=NEW.message_id AND participant_jid=NEW.participant_jid;
+`;
+const boundedColumn = (column: string, max: number) =>
+  `CASE WHEN length(CAST(${column} AS BLOB))<=${max} THEN COALESCE(${column},'') ELSE '' END`;
+const chatSearchText = `jid || ' ' || ${boundedColumn("name", 512)}`;
+const contactSearchText = `jid || ' ' || ${boundedColumn("name", 512)} || ' ' ||
+  ${boundedColumn("notify", 512)} || ' ' || ${boundedColumn("username", 512)}`;
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -197,6 +250,106 @@ export const MIGRATIONS: readonly Migration[] = [
       FROM messages
       WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
         AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
+    `,
+  },
+  {
+    version: 4,
+    name: "local_attachment_conversation_fts",
+    sql: `
+      CREATE VIRTUAL TABLE attachment_fts USING fts5(
+        account_id UNINDEXED,chat_jid UNINDEXED,message_id UNINDEXED,participant_jid UNINDEXED,
+        media_type UNINDEXED,filename,caption,tokenize='unicode61'
+      );
+      CREATE TRIGGER attachment_fts_insert AFTER INSERT ON messages BEGIN
+        ${attachmentInsert}
+      END;
+      CREATE TRIGGER attachment_fts_update AFTER UPDATE ON messages BEGIN
+        DELETE FROM attachment_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+        ${attachmentInsert}
+      END;
+      CREATE TRIGGER attachment_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM attachment_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+      INSERT INTO attachment_fts(account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
+      ${attachmentSelect};
+
+      CREATE VIRTUAL TABLE conversation_fts USING fts5(
+        account_id UNINDEXED,source UNINDEXED,jid UNINDEXED,body,tokenize='unicode61'
+      );
+      CREATE TRIGGER conversation_chats_insert AFTER INSERT ON chats BEGIN
+        INSERT INTO conversation_fts(account_id,source,jid,body)
+          SELECT account_id,'chat',jid,${chatSearchText} FROM chats
+          WHERE account_id=NEW.account_id AND jid=NEW.jid AND length(CAST(jid AS BLOB))<=255;
+      END;
+      CREATE TRIGGER conversation_chats_update AFTER UPDATE ON chats BEGIN
+        DELETE FROM conversation_fts WHERE account_id=OLD.account_id AND source='chat' AND jid=OLD.jid;
+        INSERT INTO conversation_fts(account_id,source,jid,body)
+          SELECT account_id,'chat',jid,${chatSearchText} FROM chats
+          WHERE account_id=NEW.account_id AND jid=NEW.jid AND length(CAST(jid AS BLOB))<=255;
+      END;
+      CREATE TRIGGER conversation_chats_delete AFTER DELETE ON chats BEGIN
+        DELETE FROM conversation_fts WHERE account_id=OLD.account_id AND source='chat' AND jid=OLD.jid;
+      END;
+      CREATE TRIGGER conversation_contacts_insert AFTER INSERT ON contacts BEGIN
+        INSERT INTO conversation_fts(account_id,source,jid,body)
+          SELECT account_id,'contact',jid,${contactSearchText} FROM contacts
+          WHERE account_id=NEW.account_id AND jid=NEW.jid AND length(CAST(jid AS BLOB))<=255;
+      END;
+      CREATE TRIGGER conversation_contacts_update AFTER UPDATE ON contacts BEGIN
+        DELETE FROM conversation_fts WHERE account_id=OLD.account_id AND source='contact' AND jid=OLD.jid;
+        INSERT INTO conversation_fts(account_id,source,jid,body)
+          SELECT account_id,'contact',jid,${contactSearchText} FROM contacts
+          WHERE account_id=NEW.account_id AND jid=NEW.jid AND length(CAST(jid AS BLOB))<=255;
+      END;
+      CREATE TRIGGER conversation_contacts_delete AFTER DELETE ON contacts BEGIN
+        DELETE FROM conversation_fts WHERE account_id=OLD.account_id AND source='contact' AND jid=OLD.jid;
+      END;
+      INSERT INTO conversation_fts(account_id,source,jid,body)
+        SELECT account_id,'chat',jid,${chatSearchText} FROM chats WHERE length(CAST(jid AS BLOB))<=255;
+      INSERT INTO conversation_fts(account_id,source,jid,body)
+        SELECT account_id,'contact',jid,${contactSearchText} FROM contacts WHERE length(CAST(jid AS BLOB))<=255;
+    `,
+  },
+  {
+    version: 5,
+    name: "exclude_disappearing_search_content",
+    sql: `
+      DROP TRIGGER message_fts_insert;
+      DROP TRIGGER message_fts_update;
+      DROP TRIGGER message_fts_delete;
+      DROP TRIGGER attachment_fts_insert;
+      DROP TRIGGER attachment_fts_update;
+      DROP TRIGGER attachment_fts_delete;
+      DELETE FROM message_fts;
+      DELETE FROM attachment_fts;
+      CREATE TRIGGER message_fts_insert AFTER INSERT ON messages BEGIN ${searchInsert} END;
+      CREATE TRIGGER message_fts_update AFTER UPDATE ON messages BEGIN
+        DELETE FROM message_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+        ${searchInsert}
+      END;
+      CREATE TRIGGER message_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM message_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+      CREATE TRIGGER attachment_fts_insert AFTER INSERT ON messages BEGIN ${attachmentInsert} END;
+      CREATE TRIGGER attachment_fts_update AFTER UPDATE ON messages BEGIN
+        DELETE FROM attachment_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+        ${attachmentInsert}
+      END;
+      CREATE TRIGGER attachment_fts_delete AFTER DELETE ON messages BEGIN
+        DELETE FROM attachment_fts WHERE account_id=OLD.account_id AND chat_jid=OLD.chat_jid
+          AND message_id=OLD.message_id AND participant_jid=OLD.participant_jid;
+      END;
+      INSERT INTO message_fts(account_id,chat_jid,message_id,participant_jid,body)
+      SELECT account_id,chat_jid,message_id,participant_jid,${plainMessageText}
+      FROM messages WHERE tombstone_scope IS NULL AND length(CAST(message_json AS BLOB))<=24000
+        AND length(CAST((${plainMessageText}) AS BLOB)) BETWEEN 1 AND 8192;
+      INSERT INTO attachment_fts(account_id,chat_jid,message_id,participant_jid,media_type,filename,caption)
+      ${attachmentSelect};
     `,
   },
 ];

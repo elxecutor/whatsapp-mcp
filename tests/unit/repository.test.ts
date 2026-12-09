@@ -51,10 +51,12 @@ describe("WhatsAppRepository", () => {
       { version: 1 },
       { version: 2 },
       { version: 3 },
+      { version: 4 },
+      { version: 5 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 3,
+      n: 5,
     });
   });
 

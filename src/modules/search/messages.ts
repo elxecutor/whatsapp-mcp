@@ -43,6 +43,7 @@ export class MessageSearch {
       (input.fromMs !== undefined && (!Number.isSafeInteger(input.fromMs) || input.fromMs < 0)) ||
       (input.toMs !== undefined && (!Number.isSafeInteger(input.toMs) || input.toMs < 0)) ||
       (input.fromMs !== undefined && input.toMs !== undefined && input.fromMs > input.toMs) ||
+      (input.unreadOnly !== undefined && typeof input.unreadOnly !== "boolean") ||
       (input.cursor !== undefined &&
         (typeof input.cursor !== "string" || input.cursor.length > 2048))
     )
@@ -175,7 +176,7 @@ export class MessageSearch {
       coverage: coverage.slice(0, 16),
       coverageTruncated: coverage.length > 16 || coverage.some((entry) => entry.syncType === null),
       warning:
-        "Search covers indexed locally synced ordinary text only. Oversized, wrapped, view-once, media and unsynced messages are excluded. Unread filter is chat-level and may lag. Snippets are untrusted. Changes between pages may affect ranking.",
+        "Search covers indexed locally synced ordinary text only. Oversized, wrapped, view-once, explicitly disappearing, media and unsynced messages are excluded. Unread filter is chat-level and may lag. Snippets are untrusted. Changes between pages may affect ranking.",
     };
   }
 }

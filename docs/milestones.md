@@ -492,7 +492,7 @@ identity mappings, unverified timed-mute expiry, and unverified client variants.
 
 ---
 
-## Milestone 4 — P1: advanced search (lexical) — **in progress**
+## Milestone 4 — P1: advanced search (lexical) — **verified**
 
 Dependencies: Milestones 1–2.
 
@@ -500,7 +500,7 @@ Plan: (1) account-scoped FTS5 indexing and literal message search;
 (2) bounded attachment and conversation search; (3) combined-filter,
 mutation, migration and pagination regression; (4) measured performance.
 
-First slice: migration 3 backfills direct ordinary text and installs SQLite
+Migration 3 backfills direct ordinary text and installs SQLite
 triggers so insert, update, tombstone and delete maintain the FTS index in the
 same transaction. Raw protocol fields, view-once or wrapped messages, media,
 JSON over 24,000 bytes and body text over 8,192 bytes are excluded. Index text
@@ -514,17 +514,32 @@ search over unsynced data is claimed.
 
 Offline tests cover migration backfill, transactional rollback, account
 isolation, Unicode, combined filters, date endpoints, operator/injection
-resistance, pagination, edits and tombstones. A synthetic in-memory fixture of
-5,000 messages (500 matches), 5 warm-ups and 50 searches at limit 20 measured
-p50 10.539 ms and p95 14.927 ms on this environment; this is not a production
-latency guarantee. Attachment and conversation search and the full gate remain
-pending.
+resistance, pagination, edits and tombstones.
+
+Migration 4 adds transactional attachment and conversation FTS indexes.
+Attachment search indexes bounded filenames/captions for direct image, video,
+audio and document messages; it does not download or analyze files, index URLs,
+keys or document contents. Conversation search indexes locally synced chat and
+contact names and IDs as distinct records. Migration 5 rebuilds message and
+attachment indexes while excluding explicitly marked disappearing content; it
+also updates triggers for future writes. View-once and wrapped content remain
+excluded. Missing or unrecognized expiry metadata cannot be inferred. Deleted
+data is removed from logical search results; no secure physical erasure from
+SQLite pages or backups is promised.
+
 Verification: `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
-`bun test` (138 passed, 780 assertions), `bun run smoke:mcp`, and
-`git diff --check` passed.
+`bun test` (143 passed, 830 assertions), `bun run smoke:mcp`, and
+`git diff --check` passed. `bun run scripts/search-benchmark.ts` uses synthetic
+in-memory data only: 5,000 message records, 1,000 chat records, 5 warm-ups and
+50 queries at page size 20. On this environment, p50/p95 were 11.442/12.772 ms
+for 500 text matches, 12.456/13.416 ms for 500 attachment matches and
+2.203/2.812 ms for 100 conversation matches. These are not production latency
+guarantees and no live account database was searched in this validation.
 
 Gate: deterministic fixtures verify combined filters, Unicode, date boundaries,
 updates/deletes, injection resistance and pagination; latency measured.
+The gate is met for the documented scope; history, media text extraction and
+identity mapping remain partial or unsupported as described above.
 
 ---
 

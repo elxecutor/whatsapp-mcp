@@ -20,7 +20,7 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> attachment/conversation search, media, voice notes and status are not implemented.
+> media downloading, voice notes and status are not implemented.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
@@ -42,7 +42,7 @@ the user's WhatsApp check showed the member remained. After an admin change, a
 separately approved removal returned status 200; a later partial group read
 no longer showed the member, and the user confirmed removal. No automatic retry
 occurred.
-Other group mutations remain live-untested;
+Some other group mutation variants remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. One approved group creation returned a group ID, and the requested
 participant appeared in a subsequent partial metadata read, and the user confirmed
@@ -60,14 +60,19 @@ value echoed locally, and the user confirmed the chat was muted. A separate
 unmute patch was accepted, the local mute-end field read null, and the user
 confirmed the chat was unmuted. The timed mute's expiry remains unverified.
 
-Milestone 4 is in progress: `search_messages` performs local FTS5 literal-phrase
+Milestone 4 is verified for the implemented scope: `search_messages` performs local FTS5 literal-phrase
 search over bounded, direct text messages. Results include ranking, snippets and
 partial sync coverage; snippets are untrusted. Chat, observed contact, inclusive
 UTC millisecond range and chat-level unread filters are supported. View-once,
-wrapped, media, oversized and unsynced messages are excluded. Ranking may change
+explicitly disappearing, wrapped, media, oversized and unsynced messages are excluded. Ranking may change
 between pages when the index changes. The FTS index duplicates message text in
 the local plaintext SQLite database; use disk encryption and protect backups.
-Attachment and conversation search remain unimplemented.
+`search_attachments` indexes only bounded filenames and captions for direct
+image, video, audio and document messages. It does not download files or index
+document contents, and excludes explicitly marked view-once/disappearing media.
+`search_conversations` indexes locally synced chat/contact
+names and IDs without merging identity records. Both return partial-coverage
+warnings; attachment media type and chat-level unread filters are supported.
 
 ## Requirements
 

@@ -85,6 +85,11 @@ describe("transactional message FTS", () => {
       for (const [id, keyExtra, message] of [
         ["wrapped", {}, { viewOnceMessage: { message: { conversation: "hiddenwrapped" } } }],
         ["once", { isViewOnce: true }, { conversation: "hiddenonce" }],
+        [
+          "ephemeral",
+          {},
+          { extendedTextMessage: { text: "hiddenexpiry", contextInfo: { expiration: 3600 } } },
+        ],
         ["large", {}, { conversation: "x".repeat(9000) }],
       ] as const) {
         repo.saveMessage(
