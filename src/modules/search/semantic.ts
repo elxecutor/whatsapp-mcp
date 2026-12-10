@@ -134,7 +134,25 @@ export interface VectorHit {
 export interface VectorIndex {
   getTextHashes(model: string): Map<string, string>;
   upsert(model: string, rows: readonly IndexedVector[]): void;
-  search(model: string, query: readonly number[], limit: number): VectorHit[];
+  search(model: string, query: readonly number[], options: VectorSearchOptions): VectorHit[];
+}
+
+export interface VectorCursor {
+  readonly score: number;
+  readonly chatId: string;
+  readonly messageId: string;
+  readonly participantId: string;
+  readonly source: "message" | "transcript";
+}
+
+export interface VectorSearchOptions {
+  readonly limit: number;
+  readonly chatId?: string;
+  readonly participantId?: string;
+  readonly source?: "message" | "transcript";
+  readonly fromMs?: number;
+  readonly toMs?: number;
+  readonly after?: VectorCursor;
 }
 
 export interface IndexedVector {
@@ -222,19 +240,42 @@ export class SqliteVectorIndex implements VectorIndex {
     apply();
   }
 
-  search(model: string, query: readonly number[], limit: number): VectorHit[] {
+  search(model: string, query: readonly number[], options: VectorSearchOptions): VectorHit[] {
     const rows = this.db
       .query(
-        `SELECT chat_jid,message_id,participant_jid,source,dimensions,vector_json FROM semantic_vectors
-         WHERE account_id=? AND model=?`,
+        `SELECT v.chat_jid,v.message_id,v.participant_jid,v.source,v.dimensions,v.vector_json,
+            m.timestamp_ms
+         FROM semantic_vectors v
+         JOIN messages m ON m.account_id=v.account_id AND m.chat_jid=v.chat_jid
+           AND m.message_id=v.message_id AND m.participant_jid=v.participant_jid
+         WHERE v.account_id=? AND v.model=? AND m.tombstone_scope IS NULL
+           AND (? IS NULL OR v.chat_jid=?)
+           AND (? IS NULL OR v.participant_jid=?)
+           AND (? IS NULL OR v.source=?)
+           AND (? IS NULL OR m.timestamp_ms>=?)
+           AND (? IS NULL OR m.timestamp_ms<=?)`,
       )
-      .all(this.accountId, model) as Array<{
+      .all(
+        this.accountId,
+        model,
+        options.chatId ?? null,
+        options.chatId ?? null,
+        options.participantId ?? null,
+        options.participantId ?? null,
+        options.source ?? null,
+        options.source ?? null,
+        options.fromMs ?? null,
+        options.fromMs ?? null,
+        options.toMs ?? null,
+        options.toMs ?? null,
+      ) as Array<{
       chat_jid: string;
       message_id: string;
       participant_jid: string;
       source: "message" | "transcript";
       dimensions: number;
       vector_json: string;
+      timestamp_ms: number | null;
     }>;
     const queryNorm = Math.sqrt(query.reduce((sum, value) => sum + value * value, 0));
     if (!Number.isFinite(queryNorm) || queryNorm === 0) {
@@ -265,15 +306,25 @@ export class SqliteVectorIndex implements VectorIndex {
         const vectorValue = values[index];
         if (queryValue !== undefined && vectorValue !== undefined) dot += queryValue * vectorValue;
       }
-      hits.push({
+      const hit: VectorHit & { readonly timestampMs: number | null } = {
         chatId: row.chat_jid,
         messageId: row.message_id,
         participantId: row.participant_jid,
         source: row.source,
         score: dot / (queryNorm * norm),
-      });
+        timestampMs: row.timestamp_ms,
+      };
+      if (
+        (options.fromMs !== undefined &&
+          (hit.timestampMs === null || hit.timestampMs < options.fromMs)) ||
+        (options.toMs !== undefined && (hit.timestampMs === null || hit.timestampMs > options.toMs))
+      ) {
+        continue;
+      }
+      if (options.after && !isAfterCursor(hit, options.after)) continue;
+      hits.push(hit);
     }
-    return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+    return hits.sort(compareVectorHits).slice(0, options.limit);
   }
 
   staleModelCounts(activeModel: string): Array<{ model: string; vectors: number }> {
@@ -304,6 +355,33 @@ interface CorpusRow {
   participant_jid: string;
   source: "message" | "transcript";
   body: string;
+  timestamp_ms: number | null;
+}
+
+export interface SemanticSearchOptions {
+  readonly signal?: AbortSignal;
+  readonly chatId?: string;
+  readonly participantId?: string;
+  readonly source?: "message" | "transcript";
+  readonly fromMs?: number;
+  readonly toMs?: number;
+  readonly cursor?: string;
+}
+
+const semanticIdentifier = /^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/;
+
+function compareVectorHits(a: VectorHit, b: VectorHit): number {
+  return (
+    b.score - a.score ||
+    a.chatId.localeCompare(b.chatId) ||
+    a.messageId.localeCompare(b.messageId) ||
+    a.participantId.localeCompare(b.participantId) ||
+    a.source.localeCompare(b.source)
+  );
+}
+
+function isAfterCursor(hit: VectorHit, cursor: VectorCursor): boolean {
+  return compareVectorHits(hit, cursor) > 0;
 }
 
 export class SemanticSearch {
@@ -314,13 +392,27 @@ export class SemanticSearch {
     private readonly index: VectorIndex,
   ) {}
 
-  async search(query: string, limit: number, signal?: AbortSignal) {
+  async search(query: string, limit: number, options: SemanticSearchOptions = {}) {
+    const { signal } = options;
     if (
       !query.trim() ||
       Buffer.byteLength(query, "utf8") > 256 ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 50
+      limit > 50 ||
+      (options.chatId !== undefined && !semanticIdentifier.test(options.chatId)) ||
+      (options.participantId !== undefined && !semanticIdentifier.test(options.participantId)) ||
+      (options.source !== undefined &&
+        options.source !== "message" &&
+        options.source !== "transcript") ||
+      (options.fromMs !== undefined &&
+        (!Number.isSafeInteger(options.fromMs) || options.fromMs < 0)) ||
+      (options.toMs !== undefined && (!Number.isSafeInteger(options.toMs) || options.toMs < 0)) ||
+      (options.fromMs !== undefined &&
+        options.toMs !== undefined &&
+        options.fromMs > options.toMs) ||
+      (options.cursor !== undefined &&
+        (typeof options.cursor !== "string" || options.cursor.length > 2048))
     ) {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search query or limit");
     }
@@ -330,15 +422,16 @@ export class SemanticSearch {
     const corpus = this.db
       .query(
         `SELECT source_rows.chat_jid,source_rows.message_id,source_rows.participant_jid,
-            source_rows.source,source_rows.body
+             source_rows.source,source_rows.body,source_rows.timestamp_ms
          FROM (
-           SELECT f.chat_jid,f.message_id,f.participant_jid,'message' AS source,f.body
+           SELECT f.chat_jid,f.message_id,f.participant_jid,'message' AS source,f.body,m.timestamp_ms
            FROM message_fts f
            JOIN messages m ON m.account_id=f.account_id AND m.chat_jid=f.chat_jid
              AND m.message_id=f.message_id AND m.participant_jid=f.participant_jid
            WHERE f.account_id=? AND m.tombstone_scope IS NULL
            UNION ALL
-           SELECT t.chat_jid,t.message_id,t.participant_jid,'transcript' AS source,t.transcript AS body
+           SELECT t.chat_jid,t.message_id,t.participant_jid,'transcript' AS source,
+             t.transcript AS body,m.timestamp_ms
            FROM voice_transcripts t
            JOIN messages m ON m.account_id=t.account_id AND m.chat_jid=t.chat_jid
              AND m.message_id=t.message_id AND m.participant_jid=t.participant_jid
@@ -347,11 +440,73 @@ export class SemanticSearch {
          WHERE length(CAST(source_rows.chat_jid AS BLOB))<=255
            AND length(CAST(source_rows.message_id AS BLOB))<=255
            AND length(CAST(source_rows.participant_jid AS BLOB))<=255
+           AND (? IS NULL OR source_rows.chat_jid=?)
+           AND (? IS NULL OR source_rows.participant_jid=?)
+           AND (? IS NULL OR source_rows.source=?)
+           AND (? IS NULL OR source_rows.timestamp_ms>=?)
+           AND (? IS NULL OR source_rows.timestamp_ms<=?)
          ORDER BY source_rows.chat_jid,source_rows.message_id,source_rows.participant_jid,
            source_rows.source LIMIT 5001`,
       )
-      .all(this.accountId, this.accountId) as CorpusRow[];
+      .all(
+        this.accountId,
+        this.accountId,
+        options.chatId ?? null,
+        options.chatId ?? null,
+        options.participantId ?? null,
+        options.participantId ?? null,
+        options.source ?? null,
+        options.source ?? null,
+        options.fromMs ?? null,
+        options.fromMs ?? null,
+        options.toMs ?? null,
+        options.toMs ?? null,
+      ) as CorpusRow[];
     const bounded = corpus.slice(0, 5000);
+    const binding = createHash("sha256")
+      .update(
+        JSON.stringify([
+          query.trim(),
+          this.backend.model,
+          options.chatId ?? null,
+          options.participantId ?? null,
+          options.source ?? null,
+          options.fromMs ?? null,
+          options.toMs ?? null,
+        ]),
+      )
+      .digest("hex");
+    let after: VectorCursor | undefined;
+    if (options.cursor) {
+      try {
+        const parsed: unknown = JSON.parse(
+          Buffer.from(options.cursor, "base64url").toString("utf8"),
+        );
+        if (
+          !Array.isArray(parsed) ||
+          parsed.length !== 7 ||
+          parsed[0] !== binding ||
+          typeof parsed[1] !== "number" ||
+          !Number.isFinite(parsed[1]) ||
+          typeof parsed[2] !== "string" ||
+          typeof parsed[3] !== "string" ||
+          typeof parsed[4] !== "string" ||
+          (parsed[5] !== "message" && parsed[5] !== "transcript") ||
+          parsed[6] !== "semantic-cursor-v1"
+        ) {
+          throw new Error();
+        }
+        after = {
+          score: parsed[1],
+          chatId: parsed[2],
+          messageId: parsed[3],
+          participantId: parsed[4],
+          source: parsed[5],
+        };
+      } catch {
+        throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search cursor");
+      }
+    }
     const priorHashes = this.index.getTextHashes(this.backend.model);
     const missing: Array<{ row: CorpusRow; textHash: string }> = [];
     for (const row of bounded) {
@@ -391,8 +546,18 @@ export class SemanticSearch {
     const [queryVector] = await this.backend.embed([query.trim()], signal);
     if (!queryVector)
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no query vector");
-    const hits = this.index.search(this.backend.model, queryVector, limit);
-    const result = hits.flatMap((hit) => {
+    const hits = this.index.search(this.backend.model, queryVector, {
+      limit: limit + 1,
+      ...(options.chatId ? { chatId: options.chatId } : {}),
+      ...(options.participantId ? { participantId: options.participantId } : {}),
+      ...(options.source ? { source: options.source } : {}),
+      ...(options.fromMs !== undefined ? { fromMs: options.fromMs } : {}),
+      ...(options.toMs !== undefined ? { toMs: options.toMs } : {}),
+      ...(after ? { after } : {}),
+    });
+    const page = hits.slice(0, limit);
+    const last = page.at(-1);
+    const result = page.flatMap((hit) => {
       const row = bounded.find(
         (candidate) =>
           candidate.chat_jid === hit.chatId &&
@@ -400,12 +565,37 @@ export class SemanticSearch {
           candidate.participant_jid === hit.participantId &&
           candidate.source === hit.source,
       );
-      return row ? [{ ...hit, snippet: row.body.slice(0, 512) }] : [];
+      return row
+        ? [
+            {
+              chatId: hit.chatId,
+              messageId: hit.messageId,
+              participantId: hit.participantId,
+              source: hit.source,
+              score: hit.score,
+              snippet: row.body.slice(0, 512),
+            },
+          ]
+        : [];
     });
     const indexedMessages = bounded.filter((row) => row.source === "message").length;
     const indexedTranscripts = bounded.length - indexedMessages;
     return {
       items: result,
+      nextCursor:
+        hits.length > limit && last
+          ? Buffer.from(
+              JSON.stringify([
+                binding,
+                last.score,
+                last.chatId,
+                last.messageId,
+                last.participantId,
+                last.source,
+                "semantic-cursor-v1",
+              ]),
+            ).toString("base64url")
+          : null,
       model: this.backend.model,
       partial: corpus.length > 5000,
       indexedRecords: bounded.length,

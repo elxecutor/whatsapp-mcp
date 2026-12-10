@@ -176,6 +176,114 @@ describe("local semantic search", () => {
     }
   });
 
+  test("semantic filters constrain account/source/chat/participant/time and cursors page stable ties", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "page-account");
+      const other = new WhatsAppRepository(db, "other-page-account");
+      const rows = [
+        ["a", "one@s.whatsapp.net", "speaker@lid", 1_700_000_000],
+        ["b", "one@s.whatsapp.net", "speaker@lid", 1_700_000_001],
+        ["c", "one@s.whatsapp.net", "other@lid", 1_700_000_002],
+        ["d", "two@s.whatsapp.net", "speaker@lid", 1_700_000_003],
+      ] as const;
+      for (const [id, chatId, participantId, timestamp] of rows) {
+        repo.saveMessage(
+          {
+            key: { remoteJid: chatId, id, participant: participantId, fromMe: false },
+            messageTimestamp: timestamp,
+            message: { conversation: `neutral fixture ${id}` },
+          },
+          "event",
+        );
+      }
+      repo.saveMessage(
+        {
+          key: {
+            remoteJid: "one@s.whatsapp.net",
+            id: "voice",
+            participant: "speaker@lid",
+            fromMe: false,
+          },
+          message: { audioMessage: { ptt: true } },
+        },
+        "event",
+      );
+      repo.saveVoiceTranscript({
+        chatId: "one@s.whatsapp.net",
+        messageId: "voice",
+        participantId: "speaker@lid",
+        text: "neutral transcript",
+        language: "en",
+        model: "fixture",
+      });
+      other.saveMessage(
+        {
+          key: {
+            remoteJid: "one@s.whatsapp.net",
+            id: "foreign",
+            participant: "speaker@lid",
+            fromMe: false,
+          },
+          message: { conversation: "neutral foreign account" },
+        },
+        "event",
+      );
+      const backend: EmbeddingBackend = {
+        model: "stable-v1",
+        embed: async (texts) => texts.map(() => [1, 0]),
+      };
+      const search = new SemanticSearch(
+        db,
+        repo.accountId,
+        backend,
+        new SqliteVectorIndex(db, repo.accountId),
+      );
+      const args = {
+        chatId: "one@s.whatsapp.net",
+        participantId: "speaker@lid",
+        source: "message" as const,
+        fromMs: 1_700_000_000_000,
+        toMs: 1_700_000_001_000,
+      };
+      const first = await search.search("neutral query", 1, args);
+      expect(first.items.map((item) => item.messageId)).toEqual(["a"]);
+      expect(first.nextCursor).toBeTruthy();
+      if (!first.nextCursor) throw new Error("Expected cursor for second page");
+      const second = await search.search("neutral query", 1, {
+        ...args,
+        cursor: first.nextCursor,
+      });
+      expect(second.items.map((item) => item.messageId)).toEqual(["b"]);
+      expect(second.nextCursor).toBeNull();
+      await expect(
+        search.search("neutral query", 1, {
+          ...args,
+          source: "transcript",
+          cursor: first.nextCursor,
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+      await expect(
+        search.search("different query", 1, { ...args, cursor: first.nextCursor }),
+      ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+      await expect(
+        search.search("neutral query", 1, { chatId: "not-a-jid" }),
+      ).rejects.toMatchObject({
+        code: "INVALID_INPUT",
+      });
+
+      const allMessages = await search.search("neutral query", 10, { source: "message" });
+      expect(allMessages.items.map((item) => item.messageId)).toEqual(["a", "b", "c", "d"]);
+      const transcripts = await search.search("neutral query", 10, { source: "transcript" });
+      expect(transcripts.items.map((item) => item.messageId)).toEqual(["voice"]);
+      await expect(
+        search.search("neutral query", 5, { fromMs: 2_000, toMs: 1_000 }),
+      ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    } finally {
+      db.close();
+    }
+  });
+
   test("bounds a larger corpus to 5,000 records and reports partial coverage", async () => {
     const db = new Database(":memory:");
     try {
@@ -307,7 +415,7 @@ describe("local semantic search", () => {
       );
       const controller = new AbortController();
       controller.abort();
-      await expect(search.search("query", 5, controller.signal)).rejects.toMatchObject({
+      await expect(search.search("query", 5, { signal: controller.signal })).rejects.toMatchObject({
         code: "CANCELLED",
       });
       expect(backend.calls).toEqual([]);

@@ -27,7 +27,7 @@ export function registerMessageSearch(
     "semantic_search",
     {
       description: semantic
-        ? "Search locally synced ordinary message text and stored voice transcripts by meaning using the configured loopback embedding backend. Eligible records are embedded and indexed locally on demand; use search_messages for lexical search."
+        ? "Search locally synced ordinary message text and stored voice transcripts by meaning using the configured loopback embedding backend. Supports exact chat/participant, source and UTC timestamp filters with stable query-bound pagination; use search_messages for lexical search."
         : "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no local embedding backend is configured; use search_messages for lexical search.",
       inputSchema: {
         query: z.string().min(1).max(256),
@@ -37,6 +37,12 @@ export function registerMessageSearch(
           .min(1)
           .max(Math.min(50, maxPageSize))
           .default(Math.min(50, maxPageSize)),
+        cursor: z.string().min(1).max(2048).optional(),
+        chatId: z.string().min(1).max(255).optional(),
+        participantId: z.string().min(1).max(255).optional(),
+        source: z.enum(["message", "transcript"]).optional(),
+        fromMs: z.number().int().nonnegative().safe().optional(),
+        toMs: z.number().int().nonnegative().safe().optional(),
       },
       annotations: {
         readOnlyHint: semantic === undefined,
@@ -45,7 +51,7 @@ export function registerMessageSearch(
         openWorldHint: false,
       },
     },
-    async ({ query, limit }, extra) => {
+    async ({ query, limit, cursor, chatId, participantId, source, fromMs, toMs }, extra) => {
       if (!semantic) {
         return errorResult(
           new AppError(
@@ -62,7 +68,17 @@ export function registerMessageSearch(
         );
       }
       try {
-        return okResult(await semantic.search(query, limit, extra.signal));
+        return okResult(
+          await semantic.search(query, limit, {
+            signal: extra.signal,
+            ...(cursor ? { cursor } : {}),
+            ...(chatId ? { chatId } : {}),
+            ...(participantId ? { participantId } : {}),
+            ...(source ? { source } : {}),
+            ...(fromMs !== undefined ? { fromMs } : {}),
+            ...(toMs !== undefined ? { toMs } : {}),
+          }),
+        );
       } catch (error) {
         return errorResult(error);
       }

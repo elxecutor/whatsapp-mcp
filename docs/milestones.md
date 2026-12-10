@@ -1092,8 +1092,8 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 - A read-only `bun run cli -- status` reported an open connection with stored
   credentials. No live shutdown was attempted because that owner may be in use;
   the active-lifecycle test remains the isolated fake-socket test above.
-- Full suite: 212 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
-  `git diff --check` passed.
+- Current full suite: 215 passed, 1 skipped, 0 failed. Typecheck, lint, MCP
+  smoke, and `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
   owner service, or frontend protocol. Documented single-client mode remains
@@ -1120,7 +1120,16 @@ capabilities work without an embedding service.
 - Real-model retrieval quality remains unverified and deferred per the user's
   direction; do not install/download a model or send content to a hosted API
   unless the user later requests that evaluation.
-- Add query filters/pagination and backend identity/version provenance. Stale
+- Implemented semantic filters for exact chat JID, participant JID, source
+  (`message`/`transcript`), and inclusive UTC millisecond timestamp bounds.
+  Filters apply before the 5,000-record corpus cap and are included with query
+  and model in the pagination cursor binding.
+- Semantic results paginate using a score/key cursor bound to the normalized
+  query and filters. Equal-score results are ordered deterministically by chat,
+  message, participant, and source. Cursor mismatch/malformed-cursor and
+  filter-validation cases are tested; account constraints are enforced in both
+  corpus and vector-index SQL.
+- Add backend identity/version provenance. Stale
   vectors can now be reviewed and explicitly removed with
   `bun run cli -- semantic-cleanup`; deletion is account-scoped, preserves the
   configured active model, acquires the exclusive account lock, and requires an
