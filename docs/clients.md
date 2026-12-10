@@ -40,8 +40,17 @@ repository or use an absolute script path.
 The current grouped API uses `health`, `chats`, `messages`, `contacts`,
 `groups`, `search`, `media`, `voice`, `status`, `prepare`, and `execute`.
 For supported clients, `execute` requests approval in the client UI. Otherwise
-the local CLI approval remains available. Grouping and in-app prompts require
-fresh verification in each client.
+the local CLI approval remains available. Verification in clients other than
+OpenCode remains outstanding.
+
+On 2026-12-10, an isolated OpenCode test used the real MCP approval flow with
+an in-memory account and fake sender. The user confirmed that they saw and
+declined the prompt; execution returned `APPROVAL_REQUIRED` and did not reach
+the fake sender. The server now returns a normal, readable declined/cancelled
+result instead; MCP integration fixtures verify decline, cancellation, and an
+unchecked approval do not dispatch. An earlier fake-sender execution returned
+success, but whether the user approved its prompt was not established. This
+does not verify a live WhatsApp send through the in-app approval path.
 
 ## Claude Desktop / Claude Code — not yet verified
 
