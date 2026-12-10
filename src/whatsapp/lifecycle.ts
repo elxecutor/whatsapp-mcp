@@ -229,80 +229,56 @@ export class WhatsAppLifecycle {
       Array.isArray(value) && value.every((item) => typeof item === "string");
     const invalid = (event: string) =>
       this.#options.logger.warn("invalid event envelope", { event });
+    const dispatch = <T>(
+      event: string,
+      value: unknown,
+      validate: (input: unknown) => input is T,
+      handle: (data: T) => void,
+    ) => {
+      if (!active()) return;
+      if (validate(value)) handle(value);
+      else invalid(event);
+    };
     socket.ev.on("connection.update", (value) => {
-      if (active()) {
-        if (record(value)) this.#onConnectionUpdate(value);
-        else invalid("connection.update");
-      }
+      dispatch("connection.update", value, record, (data) => this.#onConnectionUpdate(data));
     });
     socket.ev.on("creds.update", () => {
       if (active() && this.#auth) persistAuthCreds(this.#options.repository, this.#auth.creds);
     });
     socket.ev.on("messaging-history.set", (data) => {
-      if (active()) {
-        if (record(data)) this.#ingestion.history(data);
-        else invalid("messaging-history.set");
-      }
+      dispatch("messaging-history.set", data, record, (value) => this.#ingestion.history(value));
     });
     socket.ev.on("messaging-history.status", (data) => {
-      if (active()) {
-        if (record(data)) this.#ingestion.historyStatus(data);
-        else invalid("messaging-history.status");
-      }
+      dispatch("messaging-history.status", data, record, (value) =>
+        this.#ingestion.historyStatus(value),
+      );
     });
     socket.ev.on("chats.upsert", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.chatsUpsert(data);
-        else invalid("chats.upsert");
-      }
+      dispatch("chats.upsert", data, records, (value) => this.#ingestion.chatsUpsert(value));
     });
     socket.ev.on("chats.update", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.chatsUpdate(data);
-        else invalid("chats.update");
-      }
+      dispatch("chats.update", data, records, (value) => this.#ingestion.chatsUpdate(value));
     });
     socket.ev.on("chats.delete", (data) => {
-      if (active()) {
-        if (strings(data)) this.#ingestion.chatsDelete(data);
-        else invalid("chats.delete");
-      }
+      dispatch("chats.delete", data, strings, (value) => this.#ingestion.chatsDelete(value));
     });
     socket.ev.on("contacts.upsert", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.contactsUpsert(data);
-        else invalid("contacts.upsert");
-      }
+      dispatch("contacts.upsert", data, records, (value) => this.#ingestion.contactsUpsert(value));
     });
     socket.ev.on("contacts.update", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.contactsUpdate(data);
-        else invalid("contacts.update");
-      }
+      dispatch("contacts.update", data, records, (value) => this.#ingestion.contactsUpdate(value));
     });
     socket.ev.on("messages.upsert", (data) => {
-      if (active()) {
-        if (record(data)) this.#ingestion.messagesUpsert(data);
-        else invalid("messages.upsert");
-      }
+      dispatch("messages.upsert", data, record, (value) => this.#ingestion.messagesUpsert(value));
     });
     socket.ev.on("messages.update", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.messagesUpdate(data);
-        else invalid("messages.update");
-      }
+      dispatch("messages.update", data, records, (value) => this.#ingestion.messagesUpdate(value));
     });
     socket.ev.on("messages.delete", (data) => {
-      if (active()) {
-        if (record(data)) this.#ingestion.messagesDelete(data);
-        else invalid("messages.delete");
-      }
+      dispatch("messages.delete", data, record, (value) => this.#ingestion.messagesDelete(value));
     });
     socket.ev.on("message-receipt.update", (data) => {
-      if (active()) {
-        if (records(data)) this.#ingestion.receipts(data);
-        else invalid("message-receipt.update");
-      }
+      dispatch("message-receipt.update", data, records, (value) => this.#ingestion.receipts(value));
     });
   }
 
