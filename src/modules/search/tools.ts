@@ -11,7 +11,12 @@ export function registerMessageSearch(
   server: McpServer,
   repository: WhatsAppRepository,
   maxPageSize: number,
-  embedding?: { readonly endpoint: string; readonly model: string },
+  embedding?: {
+    readonly endpoint: string;
+    readonly model: string;
+    readonly backendId?: string;
+    readonly backendVersion?: string;
+  },
 ) {
   const search = new MessageSearch(repository);
   const metadata = new MetadataSearch(repository);
@@ -19,7 +24,14 @@ export function registerMessageSearch(
     ? new SemanticSearch(
         repository.db,
         repository.accountId,
-        new LocalHttpEmbeddingBackend(embedding.model, embedding.endpoint),
+        new LocalHttpEmbeddingBackend(
+          embedding.model,
+          embedding.endpoint,
+          fetch,
+          15_000,
+          embedding.backendId,
+          embedding.backendVersion,
+        ),
         new SqliteVectorIndex(repository.db, repository.accountId),
       )
     : undefined;

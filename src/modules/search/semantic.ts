@@ -4,6 +4,8 @@ import { AppError, ERROR_CODES } from "../../core/errors";
 
 export interface EmbeddingBackend {
   readonly model: string;
+  readonly backendId?: string;
+  readonly backendVersion?: string;
   embed(texts: readonly string[], signal?: AbortSignal): Promise<readonly (readonly number[])[]>;
 }
 
@@ -15,6 +17,8 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
     private readonly endpoint: string,
     private readonly request: FetchLike = fetch,
     private readonly timeoutMs = 15_000,
+    readonly backendId = "openai-compatible-local",
+    readonly backendVersion = "unspecified",
   ) {}
 
   async embed(
@@ -132,9 +136,25 @@ export interface VectorHit {
 }
 
 export interface VectorIndex {
+  registerBackend(provenance: SemanticBackendProvenance): string;
   getTextHashes(model: string): Map<string, string>;
   upsert(model: string, rows: readonly IndexedVector[]): void;
   search(model: string, query: readonly number[], options: VectorSearchOptions): VectorHit[];
+}
+
+export interface SemanticBackendProvenance {
+  readonly backendId: string;
+  readonly backendVersion: string;
+  readonly model: string;
+}
+
+export function semanticModelKey(provenance: SemanticBackendProvenance): string {
+  for (const [field, value] of Object.entries(provenance)) {
+    if (typeof value !== "string" || !value || Buffer.byteLength(value, "utf8") > 128) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, `Invalid semantic backend ${field}`);
+    }
+  }
+  return createHash("sha256").update(JSON.stringify(provenance)).digest("hex");
 }
 
 export interface VectorCursor {
@@ -178,6 +198,30 @@ export class SqliteVectorIndex implements VectorIndex {
     private readonly db: Database,
     private readonly accountId: string,
   ) {}
+
+  registerBackend(provenance: SemanticBackendProvenance): string {
+    const modelKey = semanticModelKey(provenance);
+    const now = new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO semantic_embedding_models(
+          account_id,model_key,backend_id,backend_version,model,first_seen_at,last_seen_at
+        ) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(account_id,model_key) DO UPDATE SET
+          backend_id=excluded.backend_id,backend_version=excluded.backend_version,
+          model=excluded.model,last_seen_at=excluded.last_seen_at`,
+      )
+      .run(
+        this.accountId,
+        modelKey,
+        provenance.backendId,
+        provenance.backendVersion,
+        provenance.model,
+        now,
+        now,
+      );
+    return modelKey;
+  }
 
   getTextHashes(model: string): Map<string, string> {
     const rows = this.db
@@ -327,25 +371,49 @@ export class SqliteVectorIndex implements VectorIndex {
     return hits.sort(compareVectorHits).slice(0, options.limit);
   }
 
-  staleModelCounts(activeModel: string): Array<{ model: string; vectors: number }> {
-    if (!activeModel || Buffer.byteLength(activeModel, "utf8") > 128) {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active embedding model ID");
+  staleModelCounts(activeModelKey: string): Array<{
+    modelKey: string;
+    backendId: string;
+    backendVersion: string;
+    model: string;
+    vectors: number;
+  }> {
+    if (!activeModelKey || Buffer.byteLength(activeModelKey, "utf8") > 128) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active semantic model key");
     }
     return this.db
       .query(
-        `SELECT model,COUNT(*) AS vectors FROM semantic_vectors
-         WHERE account_id=? AND model<>? GROUP BY model ORDER BY model`,
+        `SELECT v.model AS modelKey,COALESCE(meta.backend_id,'legacy') AS backendId,
+            COALESCE(meta.backend_version,'unknown') AS backendVersion,
+            COALESCE(meta.model,v.model) AS model,COUNT(*) AS vectors
+         FROM semantic_vectors v LEFT JOIN semantic_embedding_models meta
+           ON meta.account_id=v.account_id AND meta.model_key=v.model
+         WHERE v.account_id=? AND v.model<>?
+         GROUP BY v.model,meta.backend_id,meta.backend_version,meta.model
+         ORDER BY backendId,model,modelKey`,
       )
-      .all(this.accountId, activeModel) as Array<{ model: string; vectors: number }>;
+      .all(this.accountId, activeModelKey) as Array<{
+      modelKey: string;
+      backendId: string;
+      backendVersion: string;
+      model: string;
+      vectors: number;
+    }>;
   }
 
-  deleteStaleModels(activeModel: string): number {
-    if (!activeModel || Buffer.byteLength(activeModel, "utf8") > 128) {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active embedding model ID");
+  deleteStaleModels(activeModelKey: string): number {
+    if (!activeModelKey || Buffer.byteLength(activeModelKey, "utf8") > 128) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active semantic model key");
     }
-    return this.db
-      .query("DELETE FROM semantic_vectors WHERE account_id=? AND model<>?")
-      .run(this.accountId, activeModel).changes;
+    return this.db.transaction(() => {
+      const vectors = this.db
+        .query("DELETE FROM semantic_vectors WHERE account_id=? AND model<>?")
+        .run(this.accountId, activeModelKey).changes;
+      this.db
+        .query("DELETE FROM semantic_embedding_models WHERE account_id=? AND model_key<>?")
+        .run(this.accountId, activeModelKey);
+      return vectors;
+    })();
   }
 }
 
@@ -394,6 +462,11 @@ export class SemanticSearch {
 
   async search(query: string, limit: number, options: SemanticSearchOptions = {}) {
     const { signal } = options;
+    const provenance: SemanticBackendProvenance = {
+      backendId: this.backend.backendId ?? "custom",
+      backendVersion: this.backend.backendVersion ?? "unspecified",
+      model: this.backend.model,
+    };
     if (
       !query.trim() ||
       Buffer.byteLength(query, "utf8") > 256 ||
@@ -419,6 +492,7 @@ export class SemanticSearch {
     if (signal?.aborted) {
       throw new AppError(ERROR_CODES.CANCELLED, "Semantic search was cancelled");
     }
+    const modelKey = this.index.registerBackend(provenance);
     const corpus = this.db
       .query(
         `SELECT source_rows.chat_jid,source_rows.message_id,source_rows.participant_jid,
@@ -467,7 +541,7 @@ export class SemanticSearch {
       .update(
         JSON.stringify([
           query.trim(),
-          this.backend.model,
+          modelKey,
           options.chatId ?? null,
           options.participantId ?? null,
           options.source ?? null,
@@ -507,7 +581,7 @@ export class SemanticSearch {
         throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search cursor");
       }
     }
-    const priorHashes = this.index.getTextHashes(this.backend.model);
+    const priorHashes = this.index.getTextHashes(modelKey);
     const missing: Array<{ row: CorpusRow; textHash: string }> = [];
     for (const row of bounded) {
       const key = compositeKey(row.chat_jid, row.message_id, row.participant_jid, row.source);
@@ -527,7 +601,7 @@ export class SemanticSearch {
         );
       }
       this.index.upsert(
-        this.backend.model,
+        modelKey,
         batch.map((entry, index) => {
           const vector = vectors[index];
           if (!vector)
@@ -546,7 +620,7 @@ export class SemanticSearch {
     const [queryVector] = await this.backend.embed([query.trim()], signal);
     if (!queryVector)
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no query vector");
-    const hits = this.index.search(this.backend.model, queryVector, {
+    const hits = this.index.search(modelKey, queryVector, {
       limit: limit + 1,
       ...(options.chatId ? { chatId: options.chatId } : {}),
       ...(options.participantId ? { participantId: options.participantId } : {}),
@@ -597,6 +671,8 @@ export class SemanticSearch {
             ).toString("base64url")
           : null,
       model: this.backend.model,
+      backendId: provenance.backendId,
+      backendVersion: provenance.backendVersion,
       partial: corpus.length > 5000,
       indexedRecords: bounded.length,
       indexedMessages,

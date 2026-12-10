@@ -51,6 +51,10 @@ SQLite FTS5.
 Semantic search is opt-in. Set `WHATSAPP_MCP_EMBEDDING_ENDPOINT` to a local
 OpenAI-compatible embeddings server base URL (for example,
 `http://127.0.0.1:11434`) and `WHATSAPP_MCP_EMBEDDING_MODEL` to its model ID.
+Set `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
+`WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` to reviewed provenance labels for the
+local service (for example, `ollama` and `0.13.0`). These labels are configured
+by the operator; the service's actual version is not automatically detected.
 Only numeric loopback HTTP endpoints are accepted; redirects are rejected.
 The first query may embed up to 5,000 synced ordinary-message texts and stored
 voice transcripts, in batches of 32, and stores vectors in the local SQLite

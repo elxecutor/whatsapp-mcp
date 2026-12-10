@@ -6,7 +6,7 @@ import { ApprovalGate } from "../core/approvals";
 import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
-import { SqliteVectorIndex } from "../modules/search/semantic";
+import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
 import { openRepository } from "../storage/runtime";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
@@ -164,7 +164,12 @@ async function main(): Promise<void> {
       await cleanupLock.acquire();
       try {
         const index = new SqliteVectorIndex(repository.db, repository.accountId);
-        const stale = index.staleModelCounts(config.embeddingModel);
+        const activeModelKey = semanticModelKey({
+          backendId: config.embeddingBackendId,
+          backendVersion: config.embeddingBackendVersion,
+          model: config.embeddingModel,
+        });
+        const stale = index.staleModelCounts(activeModelKey);
         if (stale.length === 0) {
           console.log(
             `No stale semantic vectors; active model is ${JSON.stringify(config.embeddingModel)}.`,
@@ -181,8 +186,15 @@ async function main(): Promise<void> {
           process.exitCode = 1;
           return;
         }
-        const deletedVectors = index.deleteStaleModels(config.embeddingModel);
-        console.log(JSON.stringify({ activeModel: config.embeddingModel, deletedVectors }));
+        const deletedVectors = index.deleteStaleModels(activeModelKey);
+        console.log(
+          JSON.stringify({
+            activeBackendId: config.embeddingBackendId,
+            activeBackendVersion: config.embeddingBackendVersion,
+            activeModel: config.embeddingModel,
+            deletedVectors,
+          }),
+        );
       } finally {
         await cleanupLock.release();
       }

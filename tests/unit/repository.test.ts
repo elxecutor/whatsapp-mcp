@@ -58,10 +58,11 @@ describe("WhatsAppRepository", () => {
       { version: 7 },
       { version: 8 },
       { version: 9 },
+      { version: 10 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 9,
+      n: 10,
     });
   });
 
@@ -76,6 +77,7 @@ describe("WhatsAppRepository", () => {
     );
     const db = repository.db;
     db.exec(`
+      DROP TABLE semantic_embedding_models;
       DROP TRIGGER semantic_vectors_transcript_delete;
       DROP TRIGGER semantic_vectors_message_tombstone;
       DROP INDEX semantic_vectors_account_model;
@@ -111,7 +113,7 @@ describe("WhatsAppRepository", () => {
       "[0.25,0.75]",
       new Date(0).toISOString(),
     );
-    db.query("DELETE FROM schema_migrations WHERE version=9").run();
+    db.query("DELETE FROM schema_migrations WHERE version>=9").run();
 
     applyMigrations(db);
 
@@ -130,6 +132,14 @@ describe("WhatsAppRepository", () => {
       vector_json: "[0.25,0.75]",
     });
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(
+      db
+        .query(
+          `SELECT backend_id,backend_version,model FROM semantic_embedding_models
+           WHERE account_id=? AND model='model-v8'`,
+        )
+        .get(repository.accountId),
+    ).toEqual({ backend_id: "legacy", backend_version: "unknown", model: "model-v8" });
   });
 
   test("persists Baileys auth creds and Uint8Array key values", async () => {

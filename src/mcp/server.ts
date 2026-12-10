@@ -95,7 +95,12 @@ export function createServer(deps: ServerDependencies): McpServer {
       deps.repository,
       deps.config.maxPageSize,
       deps.config.embeddingEndpoint
-        ? { endpoint: deps.config.embeddingEndpoint, model: deps.config.embeddingModel }
+        ? {
+            endpoint: deps.config.embeddingEndpoint,
+            model: deps.config.embeddingModel,
+            backendId: deps.config.embeddingBackendId,
+            backendVersion: deps.config.embeddingBackendVersion,
+          }
         : undefined,
     );
     registerMediaReads(

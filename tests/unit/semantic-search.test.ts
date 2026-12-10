@@ -5,11 +5,14 @@ import {
   LocalHttpEmbeddingBackend,
   SemanticSearch,
   SqliteVectorIndex,
+  semanticModelKey,
 } from "../../src/modules/search/semantic";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
 class FixtureBackend implements EmbeddingBackend {
   readonly model = "fixture-v1";
+  readonly backendId = "fixture-backend";
+  readonly backendVersion = "v1";
   readonly calls: string[][] = [];
   async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
     this.calls.push([...texts]);
@@ -24,6 +27,8 @@ class FixtureBackend implements EmbeddingBackend {
 
 class LabeledEvaluationBackend implements EmbeddingBackend {
   readonly model = "labeled-eval-v1";
+  readonly backendId = "labeled-fixture";
+  readonly backendVersion = "v1";
   async embed(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
     return texts.map((text) => {
       const value = text.toLowerCase();
@@ -59,7 +64,11 @@ describe("local semantic search", () => {
       const service = new SemanticSearch(db, repo.accountId, backend, index);
       const first = await service.search("automobile", 5);
       expect(first.items[0]?.messageId).toBe("car");
-      expect(first.model).toBe("fixture-v1");
+      expect(first).toMatchObject({
+        model: "fixture-v1",
+        backendId: "fixture-backend",
+        backendVersion: "v1",
+      });
       expect(first.indexedMessages).toBe(2);
       expect(backend.calls).toHaveLength(2);
 
@@ -74,13 +83,80 @@ describe("local semantic search", () => {
       repo.tombstoneMessage({ remoteJid: "1@s.whatsapp.net", id: "car" }, "everyone");
       expect(
         index
-          .getTextHashes("fixture-v1")
+          .getTextHashes(
+            semanticModelKey({
+              backendId: backend.backendId,
+              backendVersion: backend.backendVersion,
+              model: backend.model,
+            }),
+          )
           .has(JSON.stringify(["1@s.whatsapp.net", "car", "", "message"])),
       ).toBe(false);
       expect(
         (await service.search("automobile", 5)).items.some((hit) => hit.messageId === "car"),
       ).toBe(false);
       expect(backend.calls).toHaveLength(5);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("backend version provenance separates otherwise identical model vectors", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "provenance");
+      repo.saveMessage(
+        {
+          key: { remoteJid: "prov@s.whatsapp.net", id: "one", fromMe: false },
+          message: { conversation: "provenance fixture" },
+        },
+        "event",
+      );
+      const index = new SqliteVectorIndex(db, repo.accountId);
+      const backend = (backendVersion: string): EmbeddingBackend => ({
+        model: "same-model",
+        backendId: "local-service",
+        backendVersion,
+        embed: async (texts) => texts.map(() => [1, 0]),
+      });
+      const v1 = await new SemanticSearch(db, repo.accountId, backend("1.0"), index).search(
+        "query",
+        5,
+      );
+      const v2 = await new SemanticSearch(db, repo.accountId, backend("2.0"), index).search(
+        "query",
+        5,
+      );
+      expect(v1).toMatchObject({
+        model: "same-model",
+        backendId: "local-service",
+        backendVersion: "1.0",
+      });
+      expect(v2.backendVersion).toBe("2.0");
+      expect(
+        db
+          .query(
+            `SELECT meta.backend_id,meta.backend_version,meta.model,COUNT(*) AS vectors
+             FROM semantic_embedding_models meta
+             JOIN semantic_vectors v ON v.account_id=meta.account_id AND v.model=meta.model_key
+             WHERE meta.account_id=? GROUP BY meta.backend_id,meta.backend_version,meta.model
+             ORDER BY meta.backend_version`,
+          )
+          .all(repo.accountId),
+      ).toEqual([
+        {
+          backend_id: "local-service",
+          backend_version: "1.0",
+          model: "same-model",
+          vectors: 1,
+        },
+        {
+          backend_id: "local-service",
+          backend_version: "2.0",
+          model: "same-model",
+          vectors: 1,
+        },
+      ]);
     } finally {
       db.close();
     }
@@ -106,6 +182,8 @@ describe("local semantic search", () => {
       });
       const backend: EmbeddingBackend = {
         model: "transcript-fixture-v1",
+        backendId: "transcript-fixture",
+        backendVersion: "v1",
         embed: async (texts) =>
           texts.map((text) =>
             text.includes("forecast") || text.includes("weather") ? [1, 0] : [0, 1],
@@ -130,7 +208,15 @@ describe("local semantic search", () => {
       const refreshed = await search.search("weather forecast", 5);
       expect(refreshed.items[0]?.snippet).toBe("weekly meeting schedule");
       repo.tombstoneMessage({ remoteJid: "voice@s.whatsapp.net", id: "voice-1" }, "everyone");
-      expect(index.getTextHashes("transcript-fixture-v1").size).toBe(0);
+      expect(
+        index.getTextHashes(
+          semanticModelKey({
+            backendId: backend.backendId ?? "custom",
+            backendVersion: backend.backendVersion ?? "unspecified",
+            model: backend.model,
+          }),
+        ).size,
+      ).toBe(0);
       expect((await search.search("weather forecast", 5)).items).toEqual([]);
     } finally {
       db.close();
@@ -419,7 +505,15 @@ describe("local semantic search", () => {
         code: "CANCELLED",
       });
       expect(backend.calls).toEqual([]);
-      expect(new SqliteVectorIndex(db, repo.accountId).getTextHashes(backend.model).size).toBe(0);
+      expect(
+        new SqliteVectorIndex(db, repo.accountId).getTextHashes(
+          semanticModelKey({
+            backendId: backend.backendId,
+            backendVersion: backend.backendVersion,
+            model: backend.model,
+          }),
+        ).size,
+      ).toBe(0);
     } finally {
       db.close();
     }
@@ -439,6 +533,21 @@ describe("local semantic search", () => {
       other.saveMessage({ key: key("two"), message: { conversation: "cleanup two" } }, "event");
       const index = new SqliteVectorIndex(db, account.accountId);
       const otherIndex = new SqliteVectorIndex(db, other.accountId);
+      const oldKey = index.registerBackend({
+        backendId: "example-server",
+        backendVersion: "1",
+        model: "old-model-v1",
+      });
+      const activeKey = index.registerBackend({
+        backendId: "example-server",
+        backendVersion: "2",
+        model: "active-model-v2",
+      });
+      const otherOldKey = otherIndex.registerBackend({
+        backendId: "example-server",
+        backendVersion: "1",
+        model: "old-model-v1",
+      });
       const vector = (chatId: string, messageId: string) => ({
         chatId,
         messageId,
@@ -447,17 +556,23 @@ describe("local semantic search", () => {
         textHash: "a".repeat(64),
         vector: [1, 0],
       });
-      index.upsert("old-model-v1", [vector("cleanup@s.whatsapp.net", "one")]);
-      index.upsert("active-model-v2", [vector("cleanup@s.whatsapp.net", "one")]);
-      otherIndex.upsert("old-model-v1", [vector("cleanup@s.whatsapp.net", "two")]);
+      index.upsert(oldKey, [vector("cleanup@s.whatsapp.net", "one")]);
+      index.upsert(activeKey, [vector("cleanup@s.whatsapp.net", "one")]);
+      otherIndex.upsert(otherOldKey, [vector("cleanup@s.whatsapp.net", "two")]);
 
-      expect(index.staleModelCounts("active-model-v2")).toEqual([
-        { model: "old-model-v1", vectors: 1 },
+      expect(index.staleModelCounts(activeKey)).toEqual([
+        {
+          modelKey: oldKey,
+          backendId: "example-server",
+          backendVersion: "1",
+          model: "old-model-v1",
+          vectors: 1,
+        },
       ]);
-      expect(index.deleteStaleModels("active-model-v2")).toBe(1);
-      expect(index.getTextHashes("active-model-v2").size).toBe(1);
-      expect(index.getTextHashes("old-model-v1").size).toBe(0);
-      expect(otherIndex.getTextHashes("old-model-v1").size).toBe(1);
+      expect(index.deleteStaleModels(activeKey)).toBe(1);
+      expect(index.getTextHashes(activeKey).size).toBe(1);
+      expect(index.getTextHashes(oldKey).size).toBe(0);
+      expect(otherIndex.getTextHashes(otherOldKey).size).toBe(1);
     } finally {
       db.close();
     }

@@ -1092,8 +1092,9 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 - A read-only `bun run cli -- status` reported an open connection with stored
   credentials. No live shutdown was attempted because that owner may be in use;
   the active-lifecycle test remains the isolated fake-socket test above.
-- Current full suite: 215 passed, 1 skipped, 0 failed. Typecheck, lint, MCP
-  smoke, and `git diff --check` passed.
+- Current full suite after filters, pagination, provenance, and migrations:
+  216 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+  `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
   owner service, or frontend protocol. Documented single-client mode remains
@@ -1129,8 +1130,17 @@ capabilities work without an embedding service.
   message, participant, and source. Cursor mismatch/malformed-cursor and
   filter-validation cases are tested; account constraints are enforced in both
   corpus and vector-index SQL.
-- Add backend identity/version provenance. Stale
-  vectors can now be reviewed and explicitly removed with
+- Added explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
+  `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
+  identity and `unspecified` version. SQLite stores an account-scoped
+  provenance registry; vector keys hash backend ID, version, and model so a
+  backend/version change cannot silently reuse vectors. Search results return
+  those labels, cursors bind to the provenance key, and stale cleanup reports
+  the labels. They are configured operator assertions, not detected server
+  metadata. Migration 10 preserves pre-registry vectors as `legacy`/`unknown`.
+- Tests verify version changes create distinct vector sets and report
+  provenance, migration of legacy vectors, and cleanup by active model key.
+- Stale vectors can be reviewed and explicitly removed with
   `bun run cli -- semantic-cleanup`; deletion is account-scoped, preserves the
   configured active model, acquires the exclusive account lock, and requires an
   interactive confirmation unless `--yes` is explicitly supplied.

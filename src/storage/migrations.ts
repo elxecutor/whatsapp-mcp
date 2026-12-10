@@ -596,6 +596,30 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    version: 10,
+    name: "semantic_backend_provenance",
+    sql: `
+      CREATE TABLE semantic_embedding_models (
+        account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        model_key TEXT NOT NULL CHECK(length(CAST(model_key AS BLOB))<=128),
+        backend_id TEXT NOT NULL CHECK(length(CAST(backend_id AS BLOB))<=128),
+        backend_version TEXT NOT NULL CHECK(length(CAST(backend_version AS BLOB))<=128),
+        model TEXT NOT NULL CHECK(length(CAST(model AS BLOB))<=128),
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,model_key)
+      );
+      INSERT INTO semantic_embedding_models(
+        account_id,model_key,backend_id,backend_version,model,first_seen_at,last_seen_at
+      )
+      SELECT account_id,model,'legacy','unknown',model,
+        MIN(updated_at),MAX(updated_at)
+      FROM semantic_vectors GROUP BY account_id,model;
+      CREATE INDEX semantic_embedding_models_account
+        ON semantic_embedding_models(account_id,backend_id,model);
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

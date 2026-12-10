@@ -21,6 +21,8 @@ const envSchema = z.object({
     .transform((value) => value === "1" || value === "true"),
   WHATSAPP_MCP_EMBEDDING_ENDPOINT: z.string().url().optional(),
   WHATSAPP_MCP_EMBEDDING_MODEL: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_EMBEDDING_BACKEND_ID: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION: z.string().min(1).max(128).optional(),
 });
 
 export interface Config {
@@ -36,6 +38,8 @@ export interface Config {
   readonly hexCliTranscribe: boolean;
   readonly embeddingEndpoint: string | undefined;
   readonly embeddingModel: string;
+  readonly embeddingBackendId: string;
+  readonly embeddingBackendVersion: string;
 }
 
 export interface LoadConfigOptions {
@@ -128,5 +132,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     hexCliTranscribe: values.WHATSAPP_MCP_HEX_CLI_TRANSCRIBE ?? false,
     embeddingEndpoint,
     embeddingModel: values.WHATSAPP_MCP_EMBEDDING_MODEL ?? "local",
+    embeddingBackendId: values.WHATSAPP_MCP_EMBEDDING_BACKEND_ID ?? "openai-compatible-local",
+    embeddingBackendVersion: values.WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION ?? "unspecified",
   });
 }

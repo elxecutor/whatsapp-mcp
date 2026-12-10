@@ -16,6 +16,8 @@ describe("loadConfig", () => {
     expect(config.whisperModel).toBe("whisper-1");
     expect(config.embeddingEndpoint).toBeUndefined();
     expect(config.embeddingModel).toBe("local");
+    expect(config.embeddingBackendId).toBe("openai-compatible-local");
+    expect(config.embeddingBackendVersion).toBe("unspecified");
     expect(config.hexCliTranscribe).toBe(false);
   });
 
@@ -100,11 +102,15 @@ describe("loadConfig", () => {
       env: {
         WHATSAPP_MCP_EMBEDDING_ENDPOINT: "http://127.0.0.1:11434",
         WHATSAPP_MCP_EMBEDDING_MODEL: "nomic-embed-text",
+        WHATSAPP_MCP_EMBEDDING_BACKEND_ID: "ollama-local",
+        WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION: "0.13.0",
       },
       cwd: "/tmp/example-project",
     });
     expect(config.embeddingEndpoint).toBe("http://127.0.0.1:11434");
     expect(config.embeddingModel).toBe("nomic-embed-text");
+    expect(config.embeddingBackendId).toBe("ollama-local");
+    expect(config.embeddingBackendVersion).toBe("0.13.0");
     for (const endpoint of [
       "https://127.0.0.1:11434",
       "http://localhost:11434",
