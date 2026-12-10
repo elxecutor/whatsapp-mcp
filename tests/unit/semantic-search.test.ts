@@ -189,6 +189,57 @@ describe("local semantic search", () => {
     }
   });
 
+  test("vector search skips malformed, non-finite, zero-norm, and mismatched persisted vectors", () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "corrupt-vectors");
+      const chatId = "vectors@s.whatsapp.net";
+      for (const id of ["malformed", "nonfinite", "zero", "dimensions", "valid"]) {
+        repo.saveMessage(
+          {
+            key: { remoteJid: chatId, id, fromMe: false },
+            message: { conversation: `fixture ${id}` },
+          },
+          "event",
+        );
+      }
+      const index = new SqliteVectorIndex(db, repo.accountId);
+      const modelKey = index.registerBackend({
+        backendId: "fixture",
+        backendVersion: "1",
+        model: "two-dimensional",
+      });
+      index.upsert(
+        modelKey,
+        ["malformed", "nonfinite", "zero", "dimensions", "valid"].map((messageId) => ({
+          chatId,
+          messageId,
+          participantId: "",
+          source: "message" as const,
+          textHash: "b".repeat(64),
+          vector: [1, 0],
+        })),
+      );
+      const corruptions = [
+        ["malformed", "vector_json='not-json'"],
+        ["nonfinite", "vector_json='[1,1e999]'"],
+        ["zero", "vector_json='[0,0]'"],
+        ["dimensions", "dimensions=3"],
+      ] as const;
+      for (const [messageId, update] of corruptions) {
+        db.query(`UPDATE semantic_vectors SET ${update} WHERE account_id=? AND message_id=?`).run(
+          repo.accountId,
+          messageId,
+        );
+      }
+
+      const hits = index.search(modelKey, [1, 0], { limit: 10 });
+      expect(hits.map((hit) => hit.messageId)).toEqual(["valid"]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("indexes stored voice transcripts separately and removes them on deletion", async () => {
     const db = new Database(":memory:");
     try {
