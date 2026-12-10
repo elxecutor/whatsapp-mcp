@@ -84,43 +84,50 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
         cause,
       });
     }
-    const data = (payload as { data?: unknown } | null)?.data;
-    if (!Array.isArray(data) || data.length !== texts.length) {
+    return parseEmbeddingVectors(payload, texts.length);
+  }
+}
+
+function parseEmbeddingVectors(
+  payload: unknown,
+  expectedCount: number,
+): readonly (readonly number[])[] {
+  const data = (payload as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data) || data.length !== expectedCount) {
+    throw new AppError(
+      ERROR_CODES.UNAVAILABLE,
+      "Local embedding backend returned the wrong item count",
+    );
+  }
+  const indexed: Array<readonly number[] | undefined> = Array(expectedCount);
+  for (const entry of data) {
+    const row = entry as { index?: unknown; embedding?: unknown };
+    if (
+      !Number.isSafeInteger(row.index) ||
+      (row.index as number) < 0 ||
+      (row.index as number) >= expectedCount ||
+      indexed[row.index as number] !== undefined ||
+      !Array.isArray(row.embedding) ||
+      row.embedding.length < 1 ||
+      row.embedding.length > 65_536 ||
+      !row.embedding.every((value) => typeof value === "number" && Number.isFinite(value))
+    ) {
       throw new AppError(
         ERROR_CODES.UNAVAILABLE,
-        "Local embedding backend returned the wrong item count",
+        "Local embedding backend returned malformed vectors",
       );
     }
-    const indexed: Array<readonly number[] | undefined> = Array(texts.length);
-    for (const entry of data) {
-      const row = entry as { index?: unknown; embedding?: unknown };
-      if (
-        !Number.isSafeInteger(row.index) ||
-        (row.index as number) < 0 ||
-        (row.index as number) >= texts.length ||
-        indexed[row.index as number] !== undefined ||
-        !Array.isArray(row.embedding) ||
-        row.embedding.length < 1 ||
-        row.embedding.length > 65_536 ||
-        !row.embedding.every((value) => typeof value === "number" && Number.isFinite(value))
-      ) {
-        throw new AppError(
-          ERROR_CODES.UNAVAILABLE,
-          "Local embedding backend returned malformed vectors",
-        );
-      }
-      indexed[row.index as number] = row.embedding as number[];
-    }
-    if (indexed.filter((vector) => vector !== undefined).length !== indexed.length) {
-      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend omitted a vector");
-    }
-    const vectors = indexed.map((vector) => vector as readonly number[]);
-    const dimensions = vectors[0]?.length;
-    if (!dimensions || vectors.some((vector) => vector.length !== dimensions)) {
-      throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding dimensions are inconsistent");
-    }
-    return vectors;
+    indexed[row.index as number] = row.embedding as number[];
   }
+  if (indexed.filter((vector) => vector !== undefined).length !== indexed.length) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding backend omitted a vector");
+  }
+  const vectors = indexed.map((vector) => vector as readonly number[]);
+  const dimensions = vectors[0]?.length;
+  if (!dimensions || vectors.some((vector) => vector.length !== dimensions)) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding dimensions are inconsistent");
+  }
+  return vectors;
 }
 
 async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
