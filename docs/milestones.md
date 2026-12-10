@@ -1287,7 +1287,7 @@ migration, backup/restore, failure and security tests; limitations documented.
   confirmed Bun 1.4.5, SQLite/stdio smoke, Web Crypto/WebSocket and required
   Baileys 7.1.1 exports on Linux x64. This does not cover live WhatsApp operations
   or the opt-in disk-full test.
-- Current worktree: `bun run typecheck`, `bun run lint`, `bun test` (238 passed,
+- Current worktree: `bun run typecheck`, `bun run lint`, `bun test` (240 passed,
   2 skipped, 0 failed; the opt-in disk-full test is one skip), `bun run smoke:mcp`,
   and `git diff --check` passed.
 - `tests/integration/backup-restore.test.ts` exercises `VACUUM INTO` against an
@@ -1327,12 +1327,37 @@ migration, backup/restore, failure and security tests; limitations documented.
 - **Restored identity quarantine:** sanitized restore clears identity but
   retains history, so migration 11 records a quarantine for every restored
   account. Lifecycle startup rejects both link and connection before socket
-  creation or credential generation. An isolated test verifies this for
-  multiple accounts and preserves their history. The tradeoff is that even
-  the original account cannot reconnect its restored history: identity
-  verification and full account recovery remain unimplemented. The test also
+  creation or credential generation. Migration 12 preserves the snapshot's
+  original JID/LID in the quarantine record for the offline binding workflow.
+  The test also
   verifies the SQLite-only restore does not copy the media directory; it does
   not establish media recovery.
+- On 2026-12-10, after explicit user approval, the test account was linked to a
+  new isolated local probe and stopped. Local comparison (without printing
+  identifiers) found that both the normalized phone JID and normalized LID
+  matched the original stored records; both connection locks were absent after
+  shutdown. This is evidence for one account and one relink only: it does not
+  establish cross-domain mappings, identifier stability in general, or a safe
+  credential transfer procedure. The probe holds sensitive credentials in a
+  private temporary directory and represents a separate WhatsApp linked device.
+  Quarantine remains in force until offline binding succeeds.
+- `bind-restored` is an experimental offline credential move from a separately
+  linked, stopped probe. It locks both directories, requires exact matching
+  numeric phone JID and LID (ignoring only the Baileys device suffix) across
+  archived identity, probe account and probe credentials, and rejects missing
+  identity or nonempty archived credentials/approvals. It clears the probe before
+  atomically activating the archive; an interruption between commits loses the
+  local session and requires another QR link. Fixture tests cover mismatch,
+  missing LID, lock conflict, trigger reinsertion, interruption and success.
+  The two-directory lock does not protect copies or an original owner using
+  another data directory. An authorized live test moved the separately linked
+  probe into an isolated archive containing synthetic history while holding the
+  original owner's lock: the recovered connection opened, retained the
+  synthetic record, stopped with exit 0, released its lock, and passed SQLite
+  integrity. Probe credential and signal-key row counts were both zero afterward.
+  No messages or statuses were sent. This verifies one account and synthetic
+  history, not complete real-history/media recovery, resistance to compromised
+  snapshots, or physical erasure of probe credentials.
 - Quarantine now also blocks `MediaDownloads` before network or file access;
   voice-note download shares this path. Fixture tests verify both reject with
   `UNSUPPORTED`, never invoke the stream backend and create no media directory.

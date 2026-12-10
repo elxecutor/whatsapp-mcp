@@ -629,6 +629,14 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 12,
+    name: "restore_expected_identity",
+    sql: `
+      ALTER TABLE restored_account_quarantine ADD COLUMN expected_jid TEXT;
+      ALTER TABLE restored_account_quarantine ADD COLUMN expected_lid TEXT;
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

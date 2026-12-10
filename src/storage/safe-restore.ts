@@ -50,9 +50,10 @@ export async function restoreWithoutCredentials(
           DELETE FROM action_approvals;
           DELETE FROM auth_creds;
           DELETE FROM signal_keys;
+          INSERT INTO restored_account_quarantine(account_id,expected_jid,expected_lid)
+            SELECT account_id,me_jid,me_lid FROM accounts WHERE 1
+            ON CONFLICT(account_id) DO NOTHING;
           UPDATE accounts SET me_jid=NULL, me_lid=NULL, connection_state='disconnected';
-          INSERT OR IGNORE INTO restored_account_quarantine(account_id)
-            SELECT account_id FROM accounts;
         `);
       })();
       const remaining = db

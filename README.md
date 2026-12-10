@@ -265,13 +265,34 @@ bun run cli -- restore-sanitized /absolute/path/to/snapshot.db /absolute/path/to
 ```
 
 The command strips all accounts' credentials, signal keys and approvals and
-marks them disconnected; it does not connect or send. Restored accounts are
-**quarantined archives**: linking or connecting them is refused, even for the
-same account, because identity matching is not yet verified. Read local history
-by configuring `WHATSAPP_MCP_DATA_DIR` to the new directory. Media and voice-note
-network downloads are also disabled for quarantined accounts. There is no supported
-way to reconnect that retained history; purging it removes the account's history.
-The command does not restore media files. The original snapshot and a temporary
+marks them disconnected; it does not connect or send. Restored accounts begin
+as **quarantined archives**. Media and voice-note network downloads are disabled
+until recovery. This process preserves the snapshot's phone JID and LID as
+sensitive expected identity data inside the private archive.
+
+An experimental offline recovery path can move credentials from a separately
+linked and stopped probe into the archive:
+
+```sh
+WHATSAPP_MCP_DATA_DIR=/absolute/path/to/new-data-dir \
+  bun run cli -- bind-restored /absolute/path/to/stopped-probe-data-dir
+```
+
+Both directories must be private, use their default `whatsapp.db` paths, and
+have no running owners. The archive, probe account and probe credentials must
+all have matching numeric phone JIDs **and** LIDs after device suffix removal;
+missing or mismatched identities fail closed. No phone/LID mapping is inferred.
+The probe credentials are deleted before archive activation; a crash or write
+failure in between can lose the local session and require another QR link.
+This is not a guarantee against copied databases, backups, or an original owner
+running from another directory: stop all other owners and protect old
+credentials. Existing archives created before expected identities were recorded
+must be restored again from their original snapshot. This recovery path has
+been exercised with an authorized test account and synthetic history, not a
+complete real-history or media restore. The identity comparison is not proof
+against compromised snapshots or recycled identifiers. Probe credential removal
+is logical deletion, not guaranteed physical erasure. It does not restore media
+files. The original snapshot and a temporary
 staging file contain sensitive data; staging is removed on normal completion,
 and its removal is required before the sanitized database is published. A
 cleanup error or crash can leave the private `.restore-staging.db` in the new directory,

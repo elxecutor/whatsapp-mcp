@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 import qrcode from "qrcode-terminal";
@@ -8,6 +9,7 @@ import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
 import { createPrivateSnapshot } from "../storage/backup";
+import { rebindRestoredAccount } from "../storage/rebind-restored";
 import { openRepository } from "../storage/runtime";
 import { restoreWithoutCredentials } from "../storage/safe-restore";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
@@ -23,6 +25,7 @@ function usage(): never {
   bun run cli -- semantic-cleanup [--yes]
   bun run cli -- backup <new-backup-directory>
   bun run cli -- restore-sanitized <snapshot-db> <new-data-directory>
+  bun run cli -- bind-restored <probe-data-directory> [--yes]
 
 Linking and unlinking affect the authorized WhatsApp account. Link displays a
 pairing QR in this terminal only. Purge permanently deletes local account data.`);
@@ -57,6 +60,7 @@ async function main(): Promise<void> {
       "semantic-cleanup",
       "backup",
       "restore-sanitized",
+      "bind-restored",
     ].includes(command)
   )
     usage();
@@ -70,6 +74,28 @@ async function main(): Promise<void> {
 
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, name: "whatsapp-mcp-cli" });
+  if (command === "bind-restored") {
+    const probe = args.filter((arg) => arg !== "--yes");
+    if (probe.length !== 1 || !probe[0] || args.filter((arg) => arg === "--yes").length > 1)
+      usage();
+    if (config.dbPath !== join(config.dataDir, "whatsapp.db")) {
+      throw new Error(
+        "bind-restored requires the default database path inside the data directory.",
+      );
+    }
+    const accepted = await askConfirmation(
+      "Move the probe's linked-device credentials into this restored account? A failure after removal may require a new QR link.",
+      args.includes("--yes"),
+    );
+    if (!accepted) {
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      JSON.stringify(await rebindRestoredAccount(config.dataDir, probe[0], config.accountId)),
+    );
+    return;
+  }
   await ensurePrivateDir(config.dataDir);
   if (command === "backup") {
     if (args.length !== 1 || !args[0]) usage();
