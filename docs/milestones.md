@@ -1053,7 +1053,7 @@ limitations, not claims of verified behavior.
 
 ---
 
-## Milestone 8 — P2: semantic search and multi-client local operation — **in progress (real-model quality deferred)**
+## Milestone 8 — P2: semantic search and multi-client local operation — **in progress (live shutdown and real-model quality deferred)**
 
 Dependencies: Milestones 1–9 (lexical search, storage).
 
@@ -1065,10 +1065,11 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   timeout and 20 MiB response bound, and sends eligible message/transcript text
   only to that explicitly configured local service. With no endpoint configured, the tool
   returns structured `UNSUPPORTED` and points to `search_messages`.
-- Added migrations 8–9 and a replaceable `VectorIndex` interface with a SQLite
-  implementation keyed by account, message/participant, source, and model. Migration 9
-  preserves existing message vectors and separates message and transcript
-  sources. Searches lazily index up to 5,000 eligible local ordinary-text and
+- Added migrations 8–10 and a replaceable `VectorIndex` interface with a SQLite
+  implementation keyed by account, message/participant, source, and a
+  provenance-derived model key. Migrations preserve old vectors and separate
+  message and transcript sources. Searches lazily index up to 5,000 eligible
+  local ordinary-text and
   stored voice-transcript rows in batches of 32; text hashes refresh vectors
   after edits, transcript deletion and message tombstones remove vectors, and
   results are cosine-ranked and bounded. `search_messages` remains available
@@ -1089,10 +1090,11 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   15-second timeout. Cancellation and timeout map to distinct `CANCELLED` and
   `TIMEOUT` errors; offline tests use a short injected timeout and verify that
   a pre-cancelled search performs no embedding or index writes.
-- A read-only `bun run cli -- status` reported an open connection with stored
-  credentials. No live shutdown was attempted because that owner may be in use;
-  the active-lifecycle test remains the isolated fake-socket test above.
-- Current full suite after filters, pagination, provenance, and migrations:
+- A read-only `bun run cli -- status` check on 2026-12-10 reported an open
+  connection with stored credentials. No live shutdown was attempted because
+  that owner may be in use; the active-lifecycle test remains the isolated
+  fake-socket test above.
+- Full suite after filters, pagination, provenance, and migrations:
   216 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
@@ -1116,21 +1118,17 @@ installed or downloaded. Real-model retrieval metrics are intentionally
 deferred and are not evidence of quality. Lexical search and other MCP
 capabilities work without an embedding service.
 
-### Remaining acceptance work
+### Acceptance status
 
-- Real-model retrieval quality remains unverified and deferred per the user's
-  direction; do not install/download a model or send content to a hosted API
-  unless the user later requests that evaluation.
-- Implemented semantic filters for exact chat JID, participant JID, source
+**Verified offline / with fixtures**
+
+- Semantic filters for exact chat JID, participant JID, source
   (`message`/`transcript`), and inclusive UTC millisecond timestamp bounds.
-  Filters apply before the 5,000-record corpus cap and are included with query
-  and model in the pagination cursor binding.
-- Semantic results paginate using a score/key cursor bound to the normalized
-  query and filters. Equal-score results are ordered deterministically by chat,
-  message, participant, and source. Cursor mismatch/malformed-cursor and
-  filter-validation cases are tested; account constraints are enforced in both
-  corpus and vector-index SQL.
-- Added explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
+  Filters apply before the 5,000-record cap. Tests cover source/chat/participant
+  and time filtering, account isolation, and invalid filters.
+- Stable pagination uses a score/key cursor bound to query, provenance/model,
+  and filters; tie ordering, next-page traversal, and cursor mismatch are tested.
+- Backend provenance uses explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
   `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
   identity and `unspecified` version. SQLite stores an account-scoped
   provenance registry; vector keys hash backend ID, version, and model so a
@@ -1147,16 +1145,33 @@ capabilities work without an embedding service.
 - Stale-model cleanup tests cover CLI refusal without a TTY/`--yes`, approved
   deletion, preservation of active-model vectors, and account scoping. Counts
   are unbounded so the review lists every model rather than silently truncating.
-- Shutdown with a live Baileys network connection still needs coverage when it
-  can be done without interrupting an existing owner.
-- Decide/implement private local IPC owner/frontend architecture only if
-  concurrent clients are required; otherwise document and test exclusive
-  single-client operation and clean shutdown.
+- **Exclusive single-client lock:** `tests/unit/lock.test.ts` proves a second
+  owner is rejected while the first holds the lock, release permits a new
+  owner, and malformed locks are preserved. The command
+  `bun test tests/unit/lock.test.ts tests/integration/lifecycle-shutdown.test.ts`
+  passed (4 tests, 6 assertions).
+- **Clean shutdown with lifecycle owner (fake socket):** subprocess test proves
+  SIGTERM exits 0, marks disconnected, releases the lock, and leaves SQLite
+  integrity `ok`. This verifies the local shutdown sequence, not Baileys
+  network close behavior.
+
+**Deferred / not verified**
+
+- Real-model retrieval quality is explicitly deferred per the user's
+  2026-12-09 direction. Do not install/download a model or send content to a
+  hosted API unless the user later requests evaluation.
+- **Live Baileys shutdown:** the local account status check returned
+  `connectionState: open` and `credentialsPresent: true`. We cannot assume it
+  is a disposable test account or interrupt it, so no live shutdown was
+  attempted. This gate requires an explicitly authorized test account and
+  user-approved shutdown window.
+- Concurrent MCP clients remain unsupported. No IPC owner/frontend exists;
+  the verified operating mode is one MCP connection owner/client at a time.
 
 Gate remains open for the listed implementation and reliability work. The
-real-model quality evaluation is deferred, not a claim of verified model
-quality. Concurrent clients remain unsupported; single-client operation is
-the documented mode.
+real-model quality and live Baileys shutdown gates are deferred, not claims of
+verified behavior. Concurrent clients remain unsupported; single-client
+operation is the documented mode.
 
 ---
 
