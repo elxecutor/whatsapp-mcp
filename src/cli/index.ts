@@ -9,6 +9,7 @@ import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
 import { createPrivateSnapshot } from "../storage/backup";
+import { backupMedia, restoreMedia } from "../storage/media-backup";
 import { rebindRestoredAccount } from "../storage/rebind-restored";
 import { openRepository } from "../storage/runtime";
 import { restoreWithoutCredentials } from "../storage/safe-restore";
@@ -24,6 +25,8 @@ function usage(): never {
   bun run cli -- purge [--yes]
   bun run cli -- semantic-cleanup [--yes]
   bun run cli -- backup <new-backup-directory>
+  bun run cli -- backup-media <new-media-backup-directory>
+  bun run cli -- restore-media <media-backup-directory> <new-media-directory>
   bun run cli -- restore-sanitized <snapshot-db> <new-data-directory>
   bun run cli -- bind-restored <probe-data-directory> [--yes]
 
@@ -59,6 +62,8 @@ async function main(): Promise<void> {
       "approve",
       "semantic-cleanup",
       "backup",
+      "backup-media",
+      "restore-media",
       "restore-sanitized",
       "bind-restored",
     ].includes(command)
@@ -97,12 +102,21 @@ async function main(): Promise<void> {
     return;
   }
   await ensurePrivateDir(config.dataDir);
-  if (command === "backup") {
-    if (args.length !== 1 || !args[0]) usage();
+  if (command === "backup" || command === "backup-media" || command === "restore-media") {
+    if (
+      command === "restore-media"
+        ? args.length !== 2 || !args[0] || !args[1]
+        : args.length !== 1 || !args[0]
+    )
+      usage();
     const lock = new ConnectionLock(`${config.dataDir}/connection.lock`, config.accountId);
     await lock.acquire();
     try {
-      console.log(JSON.stringify(await createPrivateSnapshot(config.dbPath, args[0])));
+      if (command === "backup")
+        console.log(JSON.stringify(await createPrivateSnapshot(config.dbPath, args[0] as string)));
+      else if (command === "backup-media")
+        console.log(JSON.stringify(await backupMedia(config.mediaDir, args[0] as string)));
+      else console.log(JSON.stringify(await restoreMedia(args[0] as string, args[1] as string)));
     } finally {
       await lock.release();
     }

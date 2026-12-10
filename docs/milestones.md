@@ -1261,12 +1261,16 @@ provide transactional snapshot semantics.
 
 ---
 
-## Milestone 9 — P0 release gate: security, reliability and documentation — **in progress**
+## Milestone 9 — P0 release gate: security, reliability and documentation — **verified with accepted limitations**
 
 Dependencies: all prior milestones as applicable.
 
 Gate: full regression, clean install, MCP protocol tests, restart/reconnect,
 migration, backup/restore, failure and security tests; limitations documented.
+
+Verification is limited to the recorded evidence and the limitations explicitly
+accepted below; it is not a claim that every live operation or failure mode was
+tested. The user subsequently authorized publication.
 
 ### Initial plan and evidence
 
@@ -1287,9 +1291,15 @@ migration, backup/restore, failure and security tests; limitations documented.
   confirmed Bun 1.4.5, SQLite/stdio smoke, Web Crypto/WebSocket and required
   Baileys 7.1.1 exports on Linux x64. This does not cover live WhatsApp operations
   or the opt-in disk-full test.
-- Current worktree: `bun run typecheck`, `bun run lint`, `bun test` (240 passed,
-  2 skipped, 0 failed; the opt-in disk-full test is one skip), `bun run smoke:mcp`,
-  and `git diff --check` passed.
+- Clean copy of the tracked and non-ignored untracked worktree, 2026-12-10:
+  `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
+  `bun test` (244 passed, 2 skipped, 0 failed), `bun run smoke:mcp`, and
+  `bun run scripts/check-runtime.ts` passed. Separately,
+  `WHATSAPP_MCP_DISK_FULL_TEST=1 bun test tests/integration/restore-disk-full.test.ts`
+  passed (1 test), exercising SQLite full conditions in Linux tmpfs. Bun blocked
+  the Baileys preinstall and protobufjs postinstall scripts; they were not
+  enabled. These offline checks do not replace outstanding live-capability and
+  security review or release acceptance. Subsequent source changes require reruns.
 - `tests/integration/backup-restore.test.ts` exercises `VACUUM INTO` against an
   isolated WAL database, restores the snapshot, and verifies SQLite integrity,
   foreign keys, snapshot boundary and FTS search. This is **not** a complete
@@ -1310,7 +1320,19 @@ migration, backup/restore, failure and security tests; limitations documented.
   The opt-in private-tmpfs test also caused SQLite `SQLITE_FULL` during backup;
   it left no final snapshot or staging file and did not alter the synthetic
   source. This does not establish physical-disk exhaustion or power-loss safety.
-- **Release blocker — restore safety:** a second isolated fixture snapshots
+- `backup-media` and `restore-media` separately copy direct private media files
+  into new directories with bounded file/count/total sizes and SHA-256 manifest
+  verification. Isolated CLI fixtures verify round-trip content, private
+  permissions, lock conflict, existing-destination refusal, symlink rejection,
+  tampering and traversal rejection. Additional synthetic tests cover empty and
+  oversized files, hidden files and subdirectories, malformed and duplicate
+  manifests, missing files, substituted symlinks, and partial restore output.
+  `bun test tests/integration/media-backup.test.ts`: 4 passed, 0 failed (30
+  assertions); typecheck passed. Database and media snapshots are not atomic
+  together, manifest digests are not authenticated, failures can leave partial
+  private output, and no automatic message-to-file mapping is restored. Live
+  account/media round-trip and power-loss behavior remain unverified.
+- **Restore safety limitation:** a second isolated fixture snapshots
   synthetic credentials and an approved action, consumes the approval in the
   original database, and demonstrates that the restored copy can consume the
   same approval again before expiry. It also confirms that two owners sharing
@@ -1323,7 +1345,7 @@ migration, backup/restore, failure and security tests; limitations documented.
   check isolation, permissions, preserved message data, and CLI invocation.
   This guards only the sanitized path, not arbitrary raw database restores;
   staging/snapshots remain sensitive and secure erasure is not guaranteed.
-  Media recovery and real-account recovery remain unverified.
+  Live account recovery is recorded below; live media recovery remains unverified.
 - **Restored identity quarantine:** sanitized restore clears identity but
   retains history, so migration 11 records a quarantine for every restored
   account. Lifecycle startup rejects both link and connection before socket
@@ -1356,8 +1378,20 @@ migration, backup/restore, failure and security tests; limitations documented.
   synthetic record, stopped with exit 0, released its lock, and passed SQLite
   integrity. Probe credential and signal-key row counts were both zero afterward.
   No messages or statuses were sent. This verifies one account and synthetic
-  history, not complete real-history/media recovery, resistance to compromised
-  snapshots, or physical erasure of probe credentials.
+  history, not resistance to compromised snapshots or physical erasure of
+  probe credentials.
+- On 2026-12-10, after the user requested actual retained-history verification,
+  an isolated sanitized copy of the authorized test account contained 49,925
+  retained message records. A local fingerprint over message identity, content,
+  timestamps, status, provenance and tombstone fields matched the original
+  before reconnection. With the original account lock held, the previously
+  verified test-device credentials were moved to the recovered copy; it opened,
+  then exited 0 on SIGTERM and released its lock. Afterward both original and
+  recovered databases still had 49,925 messages, matching fingerprints and
+  SQLite integrity `ok`; no message content or identifiers were printed and no
+  sends or status publications were performed. This is one authorized account,
+  not a guarantee of complete WhatsApp sync or recovery across devices. Media
+  files were not included in this live test.
 - Quarantine now also blocks `MediaDownloads` before network or file access;
   voice-note download shares this path. Fixture tests verify both reject with
   `UNSUPPORTED`, never invoke the stream backend and create no media directory.
@@ -1436,8 +1470,37 @@ migration, backup/restore, failure and security tests; limitations documented.
   close followed by terminal logout during both backoff and reconnect; no live
   logout or retry was performed. Cancellation of a connection attempt already
   executing inside Baileys is not established.
-- A complete release-gate audit of disk errors, timeouts, malformed events,
-  redaction, client-side prompt injection handling, retention and authorized
-  live integration remains outstanding.
-- Release has not been authorized. Live gaps, unsupported capabilities and
-  residual risks must be reviewed with the user before any release.
+- **Security and reliability review, 2026-12-10:** reviewed the above evidence,
+  `src/core/logger.ts`, the account purge and lock paths, timeout and rate-limit
+  handling, and the live verification matrix in `docs/capabilities.md`. Focused
+  offline regression:
+  `bun test tests/integration/purge-isolation.test.ts tests/integration/approval-cli.test.ts tests/unit/approvals.test.ts tests/unit/logger.test.ts tests/unit/lifecycle.test.ts tests/unit/media-download.test.ts tests/unit/messaging-mutations.test.ts tests/integration/media-backup.test.ts`
+  passed (55 tests, 259 assertions). This is a review of documented controls and
+  fixtures, not a penetration test or exhaustive fault-injection audit.
+  Residual risks requiring release review:
+  - Retention is operator-managed; account purge does not erase media, backups,
+    filesystem history or guarantee physical erasure. Crash staging can retain
+    credentials. Raw restored snapshots can revive approvals and cloned sessions.
+  - SQLite full was exercised in private tmpfs, not physical disk exhaustion,
+    power loss, or non-Linux filesystems. Media recovery is fixture-only, has
+    unauthenticated manifests and is not atomic with database backup.
+  - Approval and timeout tests do not guarantee remote cancellation or delivery;
+    ambiguous sends are not retried automatically. Rate-limit and malformed-event
+    tests are not exhaustive across all server responses or nested payloads.
+  - Redaction is not a guarantee for arbitrary log strings or metadata. The MCP
+    server marks retrieved content untrusted, but cannot enforce client behavior.
+  - Live history synchronization completeness, remote logout acknowledgment,
+    document extraction on the live path, and many read operations remain
+    unverified. Status reply, status deletion and status viewers return
+    `UNSUPPORTED`; media analysis is not implemented. See the capability matrix
+    for individual operation evidence and restrictions.
+  - Unofficial WhatsApp access can lead to account restrictions. Only one local
+    owner is supported; separate restored directories can bypass the same lock.
+    Local history is partial, and the semantic-search evaluation is small.
+    Further independent security testing and live verification remain limitations;
+    this review does not certify their absence.
+- The user explicitly accepted the limitations summarized in the conversation on
+  2026-12-10: privacy and deletion, recovery, incomplete sync, unsupported and
+  unverified capabilities, reliability/security, single-owner operation and
+  unofficial-integration account risk. The user subsequently explicitly
+  authorized publishing; this record does not itself establish publication.

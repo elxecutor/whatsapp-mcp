@@ -251,7 +251,29 @@ bun run cli -- backup /absolute/path/to/new-backup-dir
 The command takes the local owner lock, creates a private `snapshot.db`, and
 refuses an existing destination. The snapshot contains sensitive plaintext,
 including authentication material and approval state; encrypt and protect it.
-It excludes downloaded media. A raw restored snapshot can revive an approval,
+It excludes downloaded media. To separately back up direct files from the
+configured private media directory, then restore them into a **new** directory:
+
+```sh
+bun run cli -- backup-media /absolute/path/to/new-media-backup-dir
+bun run cli -- restore-media /absolute/path/to/media-backup-dir /absolute/path/to/new-media-dir
+```
+
+Stop the connection owner and other media writers first. These commands refuse
+existing destinations, symlinks, subdirectories, hidden files, non-private
+files and files outside 1 byte–10 MiB; they fail rather than silently omit
+unsupported entries. Limits are 5,000 files and 1 GiB total. A manifest records
+SHA-256 digests and restore verifies listed files, but the manifest is not
+authenticated against deliberate modification; files not listed in the
+manifest are not restored. Database and media backups are
+separate snapshots, not atomic together. Restored filenames are preserved, but
+there is no automatic mapping from a message to a previously downloaded file.
+Use the new directory only after the command succeeds; failures or interruptions
+may leave incomplete private directories and files requiring manual review and
+disposal. Media and manifests are sensitive plaintext; protect and encrypt them.
+Configure `WHATSAPP_MCP_MEDIA_DIR` to the restored directory when appropriate.
+
+A raw restored database snapshot can revive an approval,
 and locks in different data directories cannot prevent duplicate owners.
 Do not use the raw backup to start another connection. A crash can leave a
 private `.snapshot-staging.db` containing credentials in the new backup
@@ -288,8 +310,9 @@ This is not a guarantee against copied databases, backups, or an original owner
 running from another directory: stop all other owners and protect old
 credentials. Existing archives created before expected identities were recorded
 must be restored again from their original snapshot. This recovery path has
-been exercised with an authorized test account and synthetic history, not a
-complete real-history or media restore. The identity comparison is not proof
+been exercised with an authorized test account and its locally retained message
+records; it does not establish complete WhatsApp sync or a live media restore.
+The identity comparison is not proof
 against compromised snapshots or recycled identifiers. Probe credential removal
 is logical deletion, not guaranteed physical erasure. It does not restore media
 files. The original snapshot and a temporary
