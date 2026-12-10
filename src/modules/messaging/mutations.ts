@@ -139,7 +139,8 @@ export class MessagingMutations {
     return {
       approval,
       action: parsed.data,
-      instruction: "Review and approve in the local CLI; preparation does not send.",
+      instruction:
+        "Use execute to request in-app approval, or approve through the local CLI; preparation does not send.",
     };
   }
 
@@ -278,7 +279,7 @@ export class MessagingMutations {
       approval,
       action,
       instruction:
-        "Review the reply and quoted text in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
+        "Use execute to review the reply and quoted text in-app, or approve in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
     };
   }
 
@@ -348,7 +349,7 @@ export class MessagingMutations {
       approval,
       action,
       instruction:
-        "Review the recipient and source text in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
+        "Use execute to review the recipient and source text in-app, or approve in the local CLI. The snapshot hash binds hidden protocol metadata; preparation does not send.",
     };
   }
 
@@ -424,8 +425,8 @@ export class MessagingMutations {
       action,
       instruction:
         text === ""
-          ? "Review removal of the reaction in the local CLI; preparation does not send."
-          : "Review the reaction and exact target key in the local CLI; preparation does not send.",
+          ? "Use execute to review removal of the reaction in-app, or approve in the local CLI; preparation does not send."
+          : "Use execute to review the reaction and exact target key in-app, or approve in the local CLI; preparation does not send.",
     };
   }
 
@@ -517,7 +518,7 @@ export class MessagingMutations {
       approval,
       action,
       instruction:
-        "Review the exact original message and replacement in the local CLI; preparation does not edit.",
+        "Use execute to review the exact original message and replacement in-app, or approve in the local CLI; preparation does not edit.",
     };
   }
 
@@ -599,8 +600,8 @@ export class MessagingMutations {
       action,
       instruction:
         scope === "local"
-          ? "Review delete-for-me in the local CLI. Media files are not requested for deletion."
-          : "Review revoke-for-everyone in the local CLI. Other recipients may already have retained the message.",
+          ? "Use execute to review delete-for-me in-app, or approve in the local CLI. Media files are not requested for deletion."
+          : "Use execute to review revoke-for-everyone in-app, or approve in the local CLI. Other recipients may already have retained the message.",
     };
   }
 

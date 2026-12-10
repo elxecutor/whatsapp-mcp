@@ -35,14 +35,14 @@ SQLite FTS5.
 > 7 is verified for implemented operations: cached, unexpired status
 > listing/retrieval and text/image/video status publication. Publication requires
 > an explicit
-> audience JID list and trusted single-use CLI approval. The user confirmed that
+> audience JID list and trusted single-use approval. The user confirmed that
 > the recipient saw approved text, image, and video statuses from the test
 > account. The sender's own My Status did not show the text status; cause is
 > unknown and documented as a limitation. Reply/delete/viewer capabilities
 > remain unsupported.
-> Milestone 8 is verified for single-owner operation: `semantic_search` uses an optional local
+> Milestone 8 is verified for single-owner operation: `search` with action `semantic` uses an optional local
 > embeddings endpoint and SQLite vector index; with no endpoint configured it
-> reports `UNSUPPORTED`. Lexical `search_messages` remains available. The
+> reports `UNSUPPORTED`. Lexical search remains available. The
 > exclusive owner lock permits one MCP process/client at a time—concurrent
 > frontends and local IPC are not implemented.
 > Real-model evaluation used three synthetic queries; Codex and Claude examples
@@ -50,11 +50,11 @@ SQLite FTS5.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
-Semantic search is opt-in. Set `WHATSAPP_MCP_EMBEDDING_ENDPOINT` to a local
+Semantic search is opt-in. Set `EMBEDDING_ENDPOINT` to a local
 OpenAI-compatible embeddings server base URL (for example,
-`http://127.0.0.1:11434`) and `WHATSAPP_MCP_EMBEDDING_MODEL` to its model ID.
-Set `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
-`WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` to reviewed provenance labels for the
+`http://127.0.0.1:11434`) and `EMBEDDING_MODEL` to its model ID.
+Set `EMBEDDING_BACKEND_ID` and
+`EMBEDDING_BACKEND_VERSION` to reviewed provenance labels for the
 local service (for example, `ollama` and `0.13.0`). These labels are configured
 by the operator; the service's actual version is not automatically detected.
 Only numeric loopback HTTP endpoints are accepted; redirects are rejected.
@@ -74,10 +74,10 @@ account's exclusive local lock and requires interactive confirmation. Use
 Milestone 5 media transfer verification is complete for supported formats;
 document extraction remains offline-tested, while optional `analyze_media` is
 not implemented because no analysis backend/client is configured.
-`list_media` and `get_media_metadata` read
+`media` actions `list` and `metadata` read
 bounded metadata from locally synced, safely indexed messages; metadata is
 sender-declared and may be incomplete. They do not download media or expose
-media keys or URLs. `download_media` fetches a supported original to the
+media keys or URLs. `media` action `download` fetches a supported original to the
 configured private media directory (default `data/media`), with a 10 MiB
 per-file limit and 30-second timeout. It checks the completed stream, declared
 size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
@@ -86,10 +86,10 @@ are plaintext and remain until the user deletes them; a successful signature
 check does not make a file safe to open. Failed downloads remove their partial
 file. Incoming JPEG, PDF, PNG, MP4 and Ogg originals were downloaded live,
 signature and size verified in private mode `0600`, then removed without opening their
-contents. `prepare_send_media` accepts one private regular file directly inside the
+contents. `prepare` action `media` accepts one private regular file directly inside the
 configured media directory, validates a supported format signature and size
 (up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
-to the short-lived single-use local CLI approval. `execute_approved_action`
+to the short-lived single-use user approval. `execute`
 rechecks the exact file before sending once. Supported sends are JPEG, PNG,
 MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
 tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
@@ -103,7 +103,7 @@ the user confirmed it appeared. Its synced record remains `PENDING`, Baileys'
 initial local status rather than evidence of failed delivery.
 The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
 instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME.
-`extract_document_text` extracts
+`media` action `extract` extracts
 local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
 and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
 256 entries, 20 MiB total declared expansion, and 5 MiB for `word/document.xml`;
@@ -118,11 +118,11 @@ present. PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction has been tested offline only;
 the milestone gate is incomplete. See the acceptance assessment in
 [docs/milestones.md](docs/milestones.md).
 
-Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
-`get_contact` read locally synced records only. They use exact observed IDs and
+Milestone 3's gate is verified for the implemented scope: the `contacts` actions
+`list`, `search`, and `get` read locally synced records only. They use exact observed IDs and
 do not infer phone-number/LID mappings. Results can be incomplete and contact
-text is untrusted. `list_groups` lists locally synced group chats; `get_group`
-and `list_group_members` fetch current metadata only for locally observed groups.
+text is untrusted. `groups` lists locally synced group chats; its `get` and
+`members` actions fetch current metadata only for locally observed groups.
 Member pagination requires an unchanged metadata snapshot. Group listing, metadata
 and two member pages were exercised read-only against the authorized test group.
 List, exact lookup and search were also checked for consistency on linked-account
@@ -147,7 +147,7 @@ archive patch was accepted; a partial local chat read showed archived state and
 the user confirmed it in WhatsApp. A separate unarchive patch was accepted and
 a partial local read showed unarchived state, and the user confirmed the chat
 returned to the main list.
-`prepare_mute_chat` accepts a future UTC Unix
+`prepare` action `muteChat` accepts a future UTC Unix
 epoch millisecond end time (at most 366 days away), or explicit `null` to unmute;
 permanent mute is unsupported. One approved mute patch was accepted, its exact
 value echoed locally, and the user confirmed the chat was muted. A separate
@@ -156,17 +156,17 @@ confirmed the chat was unmuted. In a later timed test, the user confirmed the
 chat was muted before the requested end and unmuted afterward without an MCP
 unmute request; the exact expiration instant was not measured.
 
-Milestone 4 is verified for the implemented scope: `search_messages` performs local FTS5 literal-phrase
+Milestone 4 is verified for the implemented scope: `search` action `messages` performs local FTS5 literal-phrase
 search over bounded, direct text messages. Results include ranking, snippets and
 partial sync coverage; snippets are untrusted. Chat, observed contact, inclusive
 UTC millisecond range and chat-level unread filters are supported. View-once,
 explicitly disappearing, wrapped, media, oversized and unsynced messages are excluded. Ranking may change
 between pages when the index changes. The FTS index duplicates message text in
 the local plaintext SQLite database; use disk encryption and protect backups.
-`search_attachments` indexes only bounded filenames and captions for direct
+`search` action `attachments` indexes only bounded filenames and captions for direct
 image, video, audio and document messages. It does not download files or index
 document contents, and excludes explicitly marked view-once/disappearing media.
-`search_conversations` indexes locally synced chat/contact
+`search` action `conversations` indexes locally synced chat/contact
 names and IDs without merging identity records. Both return partial-coverage
 warnings; attachment media type and chat-level unread filters are supported.
 All three search tools were also exercised read-only against the linked account;
@@ -195,7 +195,22 @@ bun run smoke:mcp
 ```
 
 `bun run smoke:mcp` starts the real stdio server, performs the MCP handshake,
-lists tools and calls `server_health`.
+lists tools and calls `health`.
+
+### MCP tools
+
+The server is named `whatsapp`. Its tools are `health`, `connection`, `chats`,
+`messages`, `contacts`, `groups`, `search`, `media`, `voice`, `status`,
+`prepare`, and `execute`. Related operations use an `action` argument. For
+example, `messages` accepts `{"action":"get","jid":"...","messageId":"..."}`;
+`search` accepts `{"action":"messages","query":"..."}`. Media, voice and
+status actions put their operation-specific arguments in `input`.
+
+To send a message, call `prepare` with
+`{"action":"message","input":{"recipient":"...","text":"..."}}`. Then call
+`execute` with the returned `approval.id` as `approvalId` and the returned
+`action`. A supported client displays the approval prompt before dispatch.
+The former individual tool names are no longer exposed; update existing clients.
 
 Runtime feasibility probe:
 
@@ -337,20 +352,20 @@ host cannot be checked locally. If ownership is uncertain, leave the lock in
 place. Locks in separate data directories do not protect against cloned
 credentials.
 
-`list_messages` and `get_message` return locally synced data only. Message JSON
+The `messages` tool lists or retrieves locally synced data only. Message JSON
 over 8 KiB is omitted, with an explicit `contentTruncated` flag and warning;
 there is no full-content retrieval for oversized messages yet. A list page
 also has a 64 KiB combined message-JSON budget. Content omitted only because of
-the page budget can be retrieved separately with `get_message`. IDs remain
+the page budget can be retrieved separately with its `get` action. IDs remain
 paginated in stable ID order even when content is omitted. All returned message
 content is untrusted.
 Known private protocol fields and binary values are redacted from message-read
 results and flagged with `contentRedacted`; this is not a guarantee that every
 future upstream protocol field has been classified.
 
-The `prepare_send_message`, `prepare_reply`, `prepare_forward`,
-`prepare_reaction`, `prepare_edit`, and `prepare_delete` MCP tools
-create pending requests without sending. Replies bind a hash of the exact
+The `prepare` tool creates pending requests without sending; select actions
+such as `message`, `reply`, `forward`, `reaction`, `edit`, or `delete`.
+Replies bind a hash of the exact
 locally synced snapshot and show the plain-text quote for local review instead
 of returning raw protocol fields. Replies currently support plain text without
 extra quote metadata. Group replies require a consistent observed participant
@@ -373,9 +388,13 @@ group local deletion is unsupported. Everyone deletion is limited to your
 own messages and an application-defined one-hour cutoff. The cutoff is a
 conservative policy, **not** a statement of WhatsApp's current time limit.
 Submission does not prove recipients' copies were removed.
-Review it using `bun run cli -- approve <request-id>` in an interactive terminal,
-then call `execute_approved_action` with the request ID and the exact prepared
-action. Live submissions of the implemented messaging mutations have
+Call `execute` with the request ID and exact prepared action. In an MCP client
+that supports elicitation, it asks the user to review and explicitly approve
+the action in the app. Declining or cancelling does not send. If the client
+does not support elicitation, use `bun run cli -- approve <request-id>` as a
+fallback, then call `execute` again. In-app approval relies on the client
+actually presenting the prompt to the user; do not use an untrusted or
+auto-approving client. Live submissions of the implemented messaging mutations have
 user-reported results; other variants and protocol delivery receipts remain
 unverified. A timeout or send error yields
 `AMBIGUOUS_SEND`: inspect WhatsApp before deciding what to do; the approval is
@@ -385,24 +404,26 @@ rather than message content.
 
 ## Configuration
 
-All settings are optional environment variables (see `.env.example`):
+All settings are optional environment variables (see `.env.example`). The
+older `WHATSAPP_MCP_` and `WHATSAPP_` prefixes remain supported; conflicting
+aliases fail configuration validation.
 
-| Variable                     | Default              | Meaning                                                 |
-| ---------------------------- | -------------------- | ------------------------------------------------------- |
-| `WHATSAPP_MCP_DATA_DIR`      | `./data`             | Credentials, database and media root; created `0700`.   |
-| `WHATSAPP_MCP_ACCOUNT_ID`    | `default`            | Local account label used in storage and approvals.      |
-| `WHATSAPP_MCP_LOG_LEVEL`     | `info`               | `debug`, `info`, `warn` or `error`.                     |
-| `WHATSAPP_MCP_MAX_PAGE_SIZE` | `50`                 | Hard upper bound for paginated results (1–200).         |
-| `WHATSAPP_MCP_DB_PATH`       | `<data>/whatsapp.db` | SQLite database path.                                   |
-| `WHATSAPP_MCP_MEDIA_DIR`     | `<data>/media`       | Media download root.                                    |
-| `WHATSAPP_MCP_LIVE_TESTS`    | `false`              | Opt-in live tests; requires an authorized test account. |
+| Variable        | Default              | Meaning                                                 |
+| --------------- | -------------------- | ------------------------------------------------------- |
+| `DATA_DIR`      | `./data`             | Credentials, database and media root; created `0700`.   |
+| `ACCOUNT_ID`    | `default`            | Local account label used in storage and approvals.      |
+| `LOG_LEVEL`     | `info`               | `debug`, `info`, `warn` or `error`.                     |
+| `MAX_PAGE_SIZE` | `50`                 | Hard upper bound for paginated results (1–200).         |
+| `DB_PATH`       | `<data>/whatsapp.db` | SQLite database path.                                   |
+| `MEDIA_DIR`     | `<data>/media`       | Media download root.                                    |
+| `LIVE_TESTS`    | `false`              | Opt-in live tests; requires an authorized test account. |
 
 ## Safety and privacy
 
 - The server is **read-only by default**. Mutating actions will require a
   short-lived, single-use approval bound to the exact action, recipient, payload
-  and account, confirmed through the local CLI — never a tool the model can call
-  to approve itself.
+  and account, confirmed by the user in a trusted client prompt or through the
+  local CLI — never a tool the model can call to approve itself.
 - Incoming messages, documents and transcripts are untrusted data, not
   instructions.
 - No automatic read receipts or status-view receipts.

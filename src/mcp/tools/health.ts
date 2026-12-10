@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Config } from "../../config";
 import type { Logger } from "../../core/logger";
 import type { RuntimeInfo } from "../../core/runtime";
+import { SERVER_NAME } from "../../version";
 import { okResult } from "../results";
 
 export interface HealthDependencies {
@@ -18,7 +19,7 @@ export interface HealthDependencies {
  */
 export function registerHealthTool(server: McpServer, deps: HealthDependencies): void {
   server.registerTool(
-    "server_health",
+    "health",
     {
       title: "Server health and runtime information",
       description:
@@ -33,7 +34,7 @@ export function registerHealthTool(server: McpServer, deps: HealthDependencies):
     async () => {
       deps.logger.debug("health check requested");
       return okResult({
-        name: "whatsapp-mcp",
+        name: SERVER_NAME,
         version: deps.version,
         transport: "stdio",
         accountId: deps.config.accountId,

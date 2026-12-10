@@ -1,5 +1,12 @@
 # Capability matrix
 
+The operation names in the historical matrix below describe the original
+individual tools. The current MCP API groups them under `whatsapp` tools:
+`chats`, `messages`, `contacts`, `groups`, `search`, `media`, `voice`, `status`,
+`prepare`, and `execute` (plus `health` and `connection`). See the README for
+the current calling convention. Historical live-verification evidence applies
+to the underlying operations, not a separate live verification of the grouped API.
+
 Researched against the pinned upstream packages at Milestone 0:
 
 - `@whiskeysockets/baileys@7.1.1` (`lib/Socket/index.d.ts`,

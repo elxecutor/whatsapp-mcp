@@ -5,10 +5,10 @@ import type { GroupMutations } from "./mutations";
 
 export function registerGroupMutations(server: McpServer, service: GroupMutations) {
   server.registerTool(
-    "prepare_create_group",
+    "planCreateGroup",
     {
       description:
-        "Prepare creation of a group with an exact subject and participant IDs. Local CLI approval is required; preparation creates nothing.",
+        "Prepare creation of a group with an exact subject and participant IDs. User approval is required; preparation creates nothing.",
       inputSchema: {
         subject: z.string().min(1).max(100),
         participants: z.array(z.string().min(1).max(255)).min(1).max(10),
@@ -29,13 +29,13 @@ export function registerGroupMutations(server: McpServer, service: GroupMutation
     },
   );
   for (const [name, action] of [
-    ["prepare_add_members", "add_members"],
-    ["prepare_remove_members", "remove_members"],
+    ["planAddMembers", "add_members"],
+    ["planRemoveMembers", "remove_members"],
   ] as const) {
     server.registerTool(
       name,
       {
-        description: `Prepare ${action} for a locally observed group; local CLI approval is required and preparation makes no group changes.`,
+        description: `Prepare ${action} for a locally observed group; user approval is required and preparation makes no group changes.`,
         inputSchema: {
           recipient: z.string().min(1).max(255),
           participants: z.array(z.string().min(1).max(255)).min(1).max(10),

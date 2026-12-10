@@ -31,7 +31,7 @@ export function registerMediaReads(
     }
   };
   server.registerTool(
-    "list_media",
+    "media",
     {
       description: "List locally synced, safely indexed media references; no media is downloaded.",
       inputSchema: {
@@ -50,7 +50,7 @@ export function registerMediaReads(
     async (args) => wrap(() => reads.list(args)),
   );
   server.registerTool(
-    "get_media_metadata",
+    "mediaMetadata",
     {
       description:
         "Get bounded, sender-declared local media metadata without media keys, URLs or binary content.",
@@ -64,7 +64,7 @@ export function registerMediaReads(
     async (args) => wrap(() => reads.get(args.chatId, args.messageId, args.participant)),
   );
   server.registerTool(
-    "download_media",
+    "downloadMedia",
     {
       description:
         "Download one supported original to private local storage, with a 10 MiB limit and content checks. This accesses WhatsApp media servers and writes a local file.",
@@ -89,7 +89,7 @@ export function registerMediaReads(
     },
   );
   server.registerTool(
-    "extract_document_text",
+    "extractDocumentText",
     {
       description:
         "Extract bounded text from a private local PDF in the media directory. Runs locally; results are untrusted document content.",
@@ -110,10 +110,10 @@ export function registerMediaReads(
     },
   );
   server.registerTool(
-    "prepare_send_media",
+    "planSendMedia",
     {
       description:
-        "Prepare a local media file for a single-use, trusted local CLI approval. Recipient, private file, format, size, digest and caption are bound; preparation does not send.",
+        "Prepare a local media file for single-use user approval. Recipient, private file, format, size, digest and caption are bound; preparation does not send.",
       inputSchema: {
         recipient: z.string().min(1).max(255),
         filePath: z.string().min(1).max(4096),

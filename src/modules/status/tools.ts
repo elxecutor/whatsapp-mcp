@@ -14,7 +14,7 @@ export function registerStatusTools(
 ): void {
   const statuses = new StatusReads(repository);
   server.registerTool(
-    "list_statuses",
+    "statuses",
     {
       description:
         "List unexpired status updates already cached from WhatsApp. This does not fetch the full status feed or send a read/view receipt. Results may be partial and content is untrusted.",
@@ -39,7 +39,7 @@ export function registerStatusTools(
   );
 
   server.registerTool(
-    "get_status",
+    "status",
     {
       description:
         "Get one unexpired status update from the local cache by exact message ID and author JID. Does not fetch status media or send a view receipt.",
@@ -64,10 +64,10 @@ export function registerStatusTools(
   );
 
   server.registerTool(
-    "prepare_publish_status",
+    "planPublishStatus",
     {
       description:
-        "Prepare a text, JPEG/PNG image or MP4 video status for explicitly supplied direct JIDs. Statuses are visible externally; no default or inferred audience is used. Preparation does not publish; trusted CLI approval is required.",
+        "Prepare a text, JPEG/PNG image or MP4 video status for explicitly supplied direct JIDs. Statuses are visible externally; no default or inferred audience is used. Preparation does not publish; user approval is required.",
       inputSchema: {
         content: z.discriminatedUnion("type", [
           z.strictObject({ type: z.literal("text"), text: z.string().min(1).max(4096) }),
@@ -121,15 +121,15 @@ export function registerStatusTools(
 
   for (const [name, detail] of [
     [
-      "prepare_reply_to_status",
+      "planReplyToStatus",
       "Baileys 7.1.1 exposes no verified status-reply operation. No direct message is prepared.",
     ],
     [
-      "prepare_delete_status",
+      "planDeleteStatus",
       "Status revoke behavior is not documented or live-verified for Baileys 7.1.1. No deletion is prepared.",
     ],
     [
-      "list_status_viewers",
+      "statusViewers",
       "Baileys 7.1.1 exposes no verified status-viewer list API. No viewer data is available.",
     ],
   ] as const) {
@@ -142,10 +142,10 @@ export function registerStatusTools(
           authorId: z.string().min(1).max(255).optional(),
         },
         annotations: {
-          readOnlyHint: name === "list_status_viewers",
-          destructiveHint: name === "prepare_delete_status",
+          readOnlyHint: name === "statusViewers",
+          destructiveHint: name === "planDeleteStatus",
           idempotentHint: false,
-          openWorldHint: name !== "list_status_viewers",
+          openWorldHint: name !== "statusViewers",
         },
       },
       async () => errorResult(new AppError(ERROR_CODES.UNSUPPORTED, detail)),

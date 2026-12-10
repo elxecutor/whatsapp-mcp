@@ -5,7 +5,7 @@ import type { ChatMutations } from "./mutations";
 
 export function registerChatMutations(server: McpServer, service: ChatMutations) {
   server.registerTool(
-    "prepare_mute_chat",
+    "planMuteChat",
     {
       description:
         "Prepare mute until an explicit Unix epoch millisecond timestamp, or unmute with null. Requires local approval; no change is made by preparation.",
@@ -29,8 +29,8 @@ export function registerChatMutations(server: McpServer, service: ChatMutations)
     },
   );
   for (const [name, action] of [
-    ["prepare_archive_chat", "archive_chat"],
-    ["prepare_unarchive_chat", "unarchive_chat"],
+    ["planArchiveChat", "archive_chat"],
+    ["planUnarchiveChat", "unarchive_chat"],
   ] as const) {
     server.registerTool(
       name,

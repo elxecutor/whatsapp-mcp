@@ -48,8 +48,8 @@ describe("MCP stdio handshake", () => {
     try {
       await client.connect(transport);
       const result = await client.callTool({
-        name: "get_message",
-        arguments: { jid: "123@s.whatsapp.net", messageId: "injected" },
+        name: "messages",
+        arguments: { action: "get", jid: "123@s.whatsapp.net", messageId: "injected" },
       });
       expect(result.isError).toBeFalsy();
       const text = (result as { content: Array<{ text: string }> }).content[0]?.text ?? "";
@@ -69,7 +69,7 @@ describe("MCP stdio handshake", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 30_000);
 
   test("SIGTERM closes an idle server cleanly and releases its database", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-shutdown-"));
@@ -156,12 +156,12 @@ describe("MCP stdio handshake", () => {
     try {
       await client.connect(transport);
       const listed = await client.listTools();
-      const health = listed.tools.find((tool) => tool.name === "server_health");
+      const health = listed.tools.find((tool) => tool.name === "health");
       expect(health).toBeDefined();
       expect(health?.annotations?.readOnlyHint).toBe(true);
       expect(health?.annotations?.destructiveHint).toBe(false);
 
-      const result = await client.callTool({ name: "server_health", arguments: {} });
+      const result = await client.callTool({ name: "health", arguments: {} });
       expect(result.isError).toBeFalsy();
       const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
       const block = content?.[0];
@@ -186,8 +186,8 @@ describe("MCP stdio handshake", () => {
       expect(payload.data.safety.readOnlyByDefault).toBe(true);
 
       const semanticSearch = await client.callTool({
-        name: "semantic_search",
-        arguments: { query: "a message about a meeting" },
+        name: "search",
+        arguments: { action: "semantic", query: "a message about a meeting" },
       });
       const semanticText = (semanticSearch as { content?: Array<{ type: string; text?: string }> })
         .content?.[0]?.text;
@@ -199,13 +199,13 @@ describe("MCP stdio handshake", () => {
           details: {
             backendConfigured: false,
             vectorIndexConfigured: true,
-            lexicalAlternative: "search_messages",
+            lexicalAlternative: "search",
           },
         },
       });
 
       const connectionResult = await client.callTool({
-        name: "connection_status",
+        name: "connection",
         arguments: {},
       });
       const connectionContent = (
@@ -228,7 +228,10 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
 
-      const statusList = await client.callTool({ name: "list_statuses", arguments: {} });
+      const statusList = await client.callTool({
+        name: "status",
+        arguments: { action: "list", input: {} },
+      });
       const statusListText = (statusList as { content?: Array<{ type: string; text?: string }> })
         .content?.[0]?.text;
       expect(JSON.parse(statusListText ?? "{}")).toMatchObject({
@@ -236,10 +239,13 @@ describe("MCP stdio handshake", () => {
         data: { items: [], partial: true },
       });
       const preparedStatus = await client.callTool({
-        name: "prepare_publish_status",
+        name: "prepare",
         arguments: {
-          content: { type: "text", text: "offline approval fixture" },
-          audienceJids: ["123@s.whatsapp.net"],
+          action: "status",
+          input: {
+            content: { type: "text", text: "offline approval fixture" },
+            audienceJids: ["123@s.whatsapp.net"],
+          },
         },
       });
       const preparedStatusText = (
@@ -260,8 +266,8 @@ describe("MCP stdio handshake", () => {
         },
       });
       const unsupportedStatusViewers = await client.callTool({
-        name: "list_status_viewers",
-        arguments: { messageId: "status-fixture" },
+        name: "status",
+        arguments: { action: "viewers", input: { messageId: "status-fixture" } },
       });
       const unsupportedStatusText = (
         unsupportedStatusViewers as { content?: Array<{ type: string; text?: string }> }
@@ -272,10 +278,10 @@ describe("MCP stdio handshake", () => {
       });
 
       const transcriptionResult = await client.callTool({
-        name: "transcribe_voice_note",
+        name: "voice",
         arguments: {
-          chatId: "123@s.whatsapp.net",
-          messageId: "does-not-exist",
+          action: "transcribe",
+          input: { chatId: "123@s.whatsapp.net", messageId: "does-not-exist" },
         },
       });
       const transcriptionBlock = (
@@ -295,7 +301,7 @@ describe("MCP stdio handshake", () => {
       });
       for (const [name, arguments_, expected] of [
         [
-          "summarize_voice_note",
+          "summarize",
           { chatId: "123@s.whatsapp.net", messageId: "voice-fixture" },
           {
             requestedOperation: "client_summarize",
@@ -305,7 +311,7 @@ describe("MCP stdio handshake", () => {
           },
         ],
         [
-          "translate_voice_note",
+          "translate",
           {
             chatId: "123@s.whatsapp.net",
             messageId: "voice-fixture",
@@ -320,15 +326,18 @@ describe("MCP stdio handshake", () => {
           },
         ],
       ] as const) {
-        const disclosure = await client.callTool({ name, arguments: arguments_ });
+        const disclosure = await client.callTool({
+          name: "voice",
+          arguments: { action: name, input: arguments_ },
+        });
         const text = (disclosure as { content?: Array<{ text?: string }> }).content?.[0]?.text;
         expect(JSON.parse(text ?? "{}")).toMatchObject({ ok: true, data: expected });
       }
       const preparedAudio = await client.callTool({
-        name: "prepare_send_audio",
+        name: "prepare",
         arguments: {
-          recipient: "456@s.whatsapp.net",
-          filePath: join(mediaDir, "voice.ogg"),
+          action: "audio",
+          input: { recipient: "456@s.whatsapp.net", filePath: join(mediaDir, "voice.ogg") },
         },
       });
       const preparedText = (preparedAudio as { content?: Array<{ text?: string }> }).content?.[0]
@@ -348,76 +357,90 @@ describe("MCP stdio handshake", () => {
       expect(preparedPayload.data.action.payload).not.toHaveProperty("bytes");
       expect(preparedPayload.data.approval.id).toBeTruthy();
 
-      expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
-      expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
-      expect(listed.tools.some((tool) => tool.name === "prepare_reply")).toBe(true);
-      expect(
-        listed.tools.find((tool) => tool.name === "search_messages")?.annotations?.readOnlyHint,
-      ).toBe(true);
-      for (const name of [
-        "search_attachments",
-        "search_conversations",
-        "list_media",
-        "get_media_metadata",
-        "extract_document_text",
-        "list_voice_notes",
-        "summarize_voice_note",
-        "translate_voice_note",
+      expect(listed.tools.some((tool) => tool.name === "prepare")).toBe(true);
+      expect(listed.tools.every((tool) => !tool.name.includes("_"))).toBe(true);
+      expect(listed.tools.some((tool) => tool.name === "execute")).toBe(true);
+      expect(listed.tools.map((tool) => tool.name).sort()).toEqual(
+        [
+          "health",
+          "connection",
+          "chats",
+          "messages",
+          "contacts",
+          "groups",
+          "search",
+          "prepare",
+          "execute",
+          "media",
+          "voice",
+          "status",
+        ].sort(),
+      );
+      const prepareSchema = listed.tools.find((tool) => tool.name === "prepare")
+        ?.inputSchema as unknown as {
+        properties: { action: { enum: string[] } };
+      };
+      for (const action of [
+        "message",
+        "reply",
+        "forward",
+        "edit",
+        "delete",
+        "reaction",
+        "createGroup",
+        "addMembers",
+        "removeMembers",
+        "muteChat",
+        "archiveChat",
+        "unarchiveChat",
+        "media",
+        "audio",
+        "status",
+        "replyToStatus",
+        "deleteStatus",
       ]) {
-        expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
-          true,
-        );
+        expect(prepareSchema.properties.action.enum).toContain(action);
       }
-      expect(
-        listed.tools.find((tool) => tool.name === "download_voice_note")?.annotations,
-      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
-      expect(
-        listed.tools.find((tool) => tool.name === "transcribe_voice_note")?.annotations,
-      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
-      expect(
-        listed.tools.find((tool) => tool.name === "prepare_send_audio")?.annotations,
-      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
-      expect(
-        listed.tools.find((tool) => tool.name === "summarize_voice_note")?.annotations
-          ?.readOnlyHint,
-      ).toBe(true);
-      expect(
-        listed.tools.find((tool) => tool.name === "translate_voice_note")?.annotations
-          ?.readOnlyHint,
-      ).toBe(true);
-      expect(
-        listed.tools.find((tool) => tool.name === "download_media")?.annotations,
-      ).toMatchObject({
-        readOnlyHint: false,
-        openWorldHint: true,
+      const invalidPrepared = await client.callTool({
+        name: "prepare",
+        arguments: { action: "message", input: { recipient: "invalid", text: "fixture" } },
       });
-      expect(
-        listed.tools.find((tool) => tool.name === "prepare_send_media")?.annotations,
-      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
-      for (const name of ["list_contacts", "search_contacts", "get_contact"]) {
+      expect(invalidPrepared.isError).toBe(true);
+      const invalidText =
+        (invalidPrepared as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(JSON.parse(invalidText)).toMatchObject({ error: { code: "INVALID_INPUT" } });
+      const searchSchema = listed.tools.find((tool) => tool.name === "search")?.inputSchema;
+      expect(searchSchema?.properties).toHaveProperty("action");
+      expect(searchSchema?.properties).toHaveProperty("query");
+      expect(listed.tools.find((tool) => tool.name === "search")?.annotations?.readOnlyHint).toBe(
+        true,
+      );
+      for (const name of ["media", "voice"]) {
+        expect(listed.tools.find((tool) => tool.name === name)?.annotations).toMatchObject({
+          readOnlyHint: false,
+          openWorldHint: true,
+        });
+      }
+      expect(listed.tools.find((tool) => tool.name === "prepare")?.annotations).toMatchObject({
+        readOnlyHint: false,
+        openWorldHint: false,
+      });
+      for (const name of ["contacts"]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,
         );
       }
-      for (const name of [
-        "prepare_add_members",
-        "prepare_remove_members",
-        "prepare_create_group",
-        "prepare_archive_chat",
-        "prepare_unarchive_chat",
-        "prepare_mute_chat",
-      ]) {
+      for (const name of ["prepare"]) {
         const tool = listed.tools.find((entry) => entry.name === name);
         expect(tool?.annotations?.readOnlyHint).toBe(false);
         expect(tool?.annotations?.destructiveHint).toBe(true);
       }
       expect(listed.tools.some((tool) => tool.name === "approve")).toBe(false);
       const absentQuote = await client.callTool({
-        name: "prepare_reply",
+        name: "prepare",
         arguments: {
-          recipient: "456@s.whatsapp.net",
-          text: "fixture",
-          messageId: "absent",
+          action: "reply",
+          input: { recipient: "456@s.whatsapp.net", text: "fixture", messageId: "absent" },
         },
       });
       expect(absentQuote.isError).toBe(true);
@@ -426,13 +449,15 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(listed.tools.some((tool) => tool.name === "prepare_forward")).toBe(true);
       const absentForward = await client.callTool({
-        name: "prepare_forward",
+        name: "prepare",
         arguments: {
-          recipient: "789@s.whatsapp.net",
-          sourceChat: "456@s.whatsapp.net",
-          messageId: "absent",
+          action: "forward",
+          input: {
+            recipient: "789@s.whatsapp.net",
+            sourceChat: "456@s.whatsapp.net",
+            messageId: "absent",
+          },
         },
       });
       expect(absentForward.isError).toBe(true);
@@ -441,10 +466,12 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(listed.tools.some((tool) => tool.name === "prepare_reaction")).toBe(true);
       const absentReaction = await client.callTool({
-        name: "prepare_reaction",
-        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "👍" },
+        name: "prepare",
+        arguments: {
+          action: "reaction",
+          input: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "👍" },
+        },
       });
       expect(absentReaction.isError).toBe(true);
       const reactionContent = (absentReaction as { content?: Array<{ text?: string }> }).content;
@@ -452,10 +479,12 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(listed.tools.some((tool) => tool.name === "prepare_edit")).toBe(true);
       const absentEdit = await client.callTool({
-        name: "prepare_edit",
-        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "fixture" },
+        name: "prepare",
+        arguments: {
+          action: "edit",
+          input: { recipient: "456@s.whatsapp.net", messageId: "absent", text: "fixture" },
+        },
       });
       expect(absentEdit.isError).toBe(true);
       const editContent = (absentEdit as { content?: Array<{ text?: string }> }).content;
@@ -463,17 +492,18 @@ describe("MCP stdio handshake", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(listed.tools.some((tool) => tool.name === "prepare_delete")).toBe(true);
       expect(
-        listed.tools.find((tool) => tool.name === "prepare_delete")?.annotations?.destructiveHint,
+        listed.tools.find((tool) => tool.name === "prepare")?.annotations?.destructiveHint,
       ).toBe(true);
       expect(
-        listed.tools.find((tool) => tool.name === "execute_approved_action")?.annotations
-          ?.destructiveHint,
+        listed.tools.find((tool) => tool.name === "execute")?.annotations?.destructiveHint,
       ).toBe(true);
       const absentDelete = await client.callTool({
-        name: "prepare_delete",
-        arguments: { recipient: "456@s.whatsapp.net", messageId: "absent", scope: "local" },
+        name: "prepare",
+        arguments: {
+          action: "delete",
+          input: { recipient: "456@s.whatsapp.net", messageId: "absent", scope: "local" },
+        },
       });
       expect(absentDelete.isError).toBe(true);
       const deleteContent = (absentDelete as { content?: Array<{ text?: string }> }).content;

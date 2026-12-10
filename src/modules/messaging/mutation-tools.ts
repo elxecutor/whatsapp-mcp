@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { promptApproval } from "../../mcp/approval-prompt";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
 import type { WhatsAppLifecycle } from "../../whatsapp/lifecycle";
@@ -36,7 +37,7 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_delete",
+    "planDelete",
     {
       description:
         "Prepare deletion with explicit local or everyone scope. Local group deletion and revoking others' messages are unsupported. No deletion occurs until locally approved.",
@@ -64,7 +65,7 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_edit",
+    "planEdit",
     {
       description:
         "Prepare an edit of an own, locally observed ordinary text message within the conservative 15-minute window. No edit is sent until locally approved.",
@@ -92,7 +93,7 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_reaction",
+    "planReaction",
     {
       description:
         "Prepare a reaction to an exact locally synced message key. Use an empty text string to remove your reaction. No reaction is sent until locally approved.",
@@ -120,7 +121,7 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_forward",
+    "planForward",
     {
       description:
         "Prepare a plain text forward with a source preview and snapshot hash; internal protocol secrets are not returned. No message is sent.",
@@ -148,7 +149,7 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_reply",
+    "planReply",
     {
       description:
         "Prepare a reply to locally synced plain text; review its text and snapshot hash locally. Internal protocol secrets are not returned.",
@@ -176,10 +177,10 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "prepare_send_message",
+    "planSendMessage",
     {
       description:
-        "Prepare, but do not send, a text message. Approval must be granted interactively through the local CLI.",
+        "Prepare, but do not send, a text message. Execute the prepared action to request user approval in a supported client, or approve through the local CLI.",
       inputSchema: { recipient: z.string().max(255), text: z.string().max(4096) },
       annotations: {
         readOnlyHint: false,
@@ -197,10 +198,10 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
-    "execute_approved_action",
+    "execute",
     {
       description:
-        "Consume a locally approved single-use messaging, group or status action. Requires the exact original action.",
+        "Request user approval in a supported client and execute the exact prepared action once. The local CLI is available as a fallback.",
       inputSchema: {
         approvalId: z.string().uuid(),
         action: z.union([
@@ -223,6 +224,25 @@ export function registerMessagingMutations(
     },
     async (args) => {
       try {
+        if (server.server.getClientCapabilities()?.elicitation) {
+          await promptApproval(repository, args.approvalId, (message) =>
+            server.server.elicitInput({
+              mode: "form",
+              message,
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approve: {
+                    type: "boolean",
+                    title: "Approve this exact action",
+                    default: false,
+                  },
+                },
+                required: ["approve"],
+              },
+            }),
+          );
+        }
         if (args.action.action === "mute_chat") {
           if (!chatMutations) throw new Error("Chat mutations unavailable");
           return okResult(await chatMutations.executeMute(args.approvalId, args.action));

@@ -1,5 +1,22 @@
 import { join } from "node:path";
 
+const CONFIG_NAMES = new Set([
+  "DATA_DIR",
+  "ACCOUNT_ID",
+  "LOG_LEVEL",
+  "MAX_PAGE_SIZE",
+  "DB_PATH",
+  "MEDIA_DIR",
+  "LIVE_TESTS",
+  "WHISPER_ENDPOINT",
+  "WHISPER_MODEL",
+  "HEX_CLI_TRANSCRIBE",
+  "EMBEDDING_ENDPOINT",
+  "EMBEDDING_MODEL",
+  "EMBEDDING_BACKEND_ID",
+  "EMBEDDING_BACKEND_VERSION",
+]);
+
 /** Never let a test subprocess inherit a real account, path, or live backend. */
 export function isolatedEnv(
   dataDir: string,
@@ -7,7 +24,8 @@ export function isolatedEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(parent)) {
-    if (value !== undefined && !key.startsWith("WHATSAPP_MCP_")) env[key] = value;
+    if (value !== undefined && !key.startsWith("WHATSAPP_") && !CONFIG_NAMES.has(key))
+      env[key] = value;
   }
   return {
     ...env,

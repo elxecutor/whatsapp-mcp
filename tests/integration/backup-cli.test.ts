@@ -191,15 +191,18 @@ describe("backup CLI", () => {
       try {
         await client.connect(transport);
         const read = await client.callTool({
-          name: "get_message",
-          arguments: { jid: "fixture@s.whatsapp.net", messageId: "one" },
+          name: "messages",
+          arguments: { action: "get", jid: "fixture@s.whatsapp.net", messageId: "one" },
         });
         expect(read.isError).toBeFalsy();
         const readText = (read as { content: Array<{ text: string }> }).content[0]?.text ?? "";
         expect(readText).toContain("synthetic backup text");
         const download = await client.callTool({
-          name: "download_media",
-          arguments: { chatId: "fixture@s.whatsapp.net", messageId: "document" },
+          name: "media",
+          arguments: {
+            action: "download",
+            input: { chatId: "fixture@s.whatsapp.net", messageId: "document" },
+          },
         });
         expect(download.isError).toBe(true);
         const errorText = (download as { content: Array<{ text: string }> }).content[0]?.text ?? "";
@@ -208,8 +211,11 @@ describe("backup CLI", () => {
         });
         await expect(access(join(restored.dataDir, "media"))).rejects.toThrow();
         const send = await client.callTool({
-          name: "prepare_send_message",
-          arguments: { recipient: "456@s.whatsapp.net", text: "synthetic" },
+          name: "prepare",
+          arguments: {
+            action: "message",
+            input: { recipient: "456@s.whatsapp.net", text: "synthetic" },
+          },
         });
         expect(send.isError).toBe(true);
         const archiveDb = openDatabase({ path: restored.dbPath });

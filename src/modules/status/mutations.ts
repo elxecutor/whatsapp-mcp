@@ -116,7 +116,7 @@ export class StatusMutations {
       approval: this.gate.prepare(parsed.data),
       action: parsed.data,
       instruction:
-        "This publishes a WhatsApp status to the exact listed audience. Review the text and every JID in the trusted local CLI; preparation does not publish.",
+        "This publishes a WhatsApp status to the exact listed audience. Use execute to review the text and every JID in-app, or approve in the trusted local CLI; preparation does not publish.",
     };
   }
 
@@ -167,7 +167,7 @@ export class StatusMutations {
       approval: this.gate.prepare(parsed.data),
       action: parsed.data,
       instruction:
-        "This publishes the exact image/video status to the listed audience. Review the media metadata, caption and every JID in the trusted local CLI; preparation does not publish.",
+        "This publishes the exact image/video status to the listed audience. Use execute to review the media metadata, caption and every JID in-app, or approve in the trusted local CLI; preparation does not publish.",
     };
   }
 

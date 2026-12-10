@@ -9,7 +9,7 @@ export function registerConnectionStatusTool(
   lifecycle?: WhatsAppLifecycle,
 ): void {
   server.registerTool(
-    "connection_status",
+    "connection",
     {
       title: "WhatsApp connection status",
       description:
