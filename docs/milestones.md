@@ -1097,8 +1097,8 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   connection with stored credentials. No live shutdown was attempted because
   that owner may be in use; the active-lifecycle test remains the isolated
   fake-socket test above.
-- Full suite after filters, pagination, provenance, migrations, and streaming
-  bounds: 217 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+- Full suite after filters, pagination, provenance, migration rollback coverage,
+  and streaming bounds: 218 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
@@ -1141,6 +1141,9 @@ capabilities work without an embedding service.
   metadata. Migration 10 preserves pre-registry vectors as `legacy`/`unknown`.
 - Tests verify version changes create distinct vector sets and report
   provenance, migration of legacy vectors, and cleanup by active model key.
+- Migration 10 reliability test forces a schema conflict, verifies the
+  transaction leaves the database at schema version 9 with no partial index,
+  then removes the conflict and successfully retries the migration.
 - Stale vectors can be reviewed and explicitly removed with
   `bun run cli -- semantic-cleanup`; deletion is account-scoped, preserves the
   configured active model, acquires the exclusive account lock, and requires an

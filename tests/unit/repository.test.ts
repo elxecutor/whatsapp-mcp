@@ -142,6 +142,44 @@ describe("WhatsAppRepository", () => {
     ).toEqual({ backend_id: "legacy", backend_version: "unknown", model: "model-v8" });
   });
 
+  test("migration 10 rolls back partial provenance schema on failure and can retry", () => {
+    const repository = createRepository();
+    const db = repository.db;
+    db.exec("DROP TABLE semantic_embedding_models");
+    db.query("DELETE FROM schema_migrations WHERE version=10").run();
+    // Simulate an incompatible pre-existing object that makes migration 10 fail.
+    db.exec("CREATE TABLE semantic_embedding_models (conflict TEXT)");
+
+    expect(() => applyMigrations(db)).toThrow();
+    expect(
+      db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
+    ).toEqual({ version: 9 });
+    expect(db.query("PRAGMA table_info(semantic_embedding_models)").all()).toEqual([
+      expect.objectContaining({ name: "conflict" }),
+    ]);
+    expect(
+      db
+        .query(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='semantic_embedding_models_account'",
+        )
+        .get(),
+    ).toBeNull();
+
+    db.exec("DROP TABLE semantic_embedding_models");
+    applyMigrations(db);
+    expect(
+      db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
+    ).toEqual({ version: 10 });
+    expect(
+      db
+        .query(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='semantic_embedding_models_account'",
+        )
+        .get(),
+    ).toEqual({ name: "semantic_embedding_models_account" });
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
   test("persists Baileys auth creds and Uint8Array key values", async () => {
     const repository = createRepository();
     repository.saveCreds(initAuthCreds());
