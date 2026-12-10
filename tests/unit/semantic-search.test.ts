@@ -481,6 +481,52 @@ describe("local semantic search", () => {
     });
   });
 
+  test("embedding response is byte-bounded while streaming and body reads honor timeout", async () => {
+    let cancelled = false;
+    const oversizedBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(20 * 1024 * 1024));
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const oversized = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:11434",
+      async () => new Response(oversizedBody, { status: 200 }),
+    );
+    await expect(oversized.embed(["large"])).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      message: "Local embedding backend response exceeds size limit",
+    });
+    expect(cancelled).toBe(true);
+
+    let timedReadSignal: AbortSignal | undefined;
+    const stalledBodyBackend = new LocalHttpEmbeddingBackend(
+      "model-v1",
+      "http://127.0.0.1:11434",
+      async (_input, init) => {
+        timedReadSignal = init?.signal ?? undefined;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            timedReadSignal?.addEventListener(
+              "abort",
+              () => controller.error(timedReadSignal?.reason),
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { status: 200 });
+      },
+      5,
+    );
+    await expect(stalledBodyBackend.embed(["stalled"])).rejects.toMatchObject({
+      code: "TIMEOUT",
+    });
+  });
+
   test("pre-cancelled semantic search does no embedding work", async () => {
     const db = new Database(":memory:");
     try {

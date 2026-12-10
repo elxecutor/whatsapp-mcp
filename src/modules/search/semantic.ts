@@ -10,6 +10,7 @@ export interface EmbeddingBackend {
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+const MAX_EMBEDDING_RESPONSE_BYTES = 20 * 1024 * 1024;
 
 export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
   constructor(
@@ -60,8 +61,9 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
     }
     let body: string;
     try {
-      body = await response.text();
+      body = await readBoundedText(response, MAX_EMBEDDING_RESPONSE_BYTES);
     } catch (cause) {
+      if (cause instanceof AppError) throw cause;
       if (signal?.aborted)
         throw new AppError(ERROR_CODES.CANCELLED, "Embedding request was cancelled", { cause });
       if (timeoutSignal.aborted)
@@ -72,12 +74,6 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
         ERROR_CODES.UNAVAILABLE,
         "Local embedding backend response could not be read",
         { cause },
-      );
-    }
-    if (Buffer.byteLength(body, "utf8") > 20 * 1024 * 1024) {
-      throw new AppError(
-        ERROR_CODES.UNAVAILABLE,
-        "Local embedding backend response exceeds size limit",
       );
     }
     let payload: unknown;
@@ -124,6 +120,46 @@ export class LocalHttpEmbeddingBackend implements EmbeddingBackend {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Local embedding dimensions are inconsistent");
     }
     return vectors;
+  }
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel("embedding response exceeds limit").catch(() => undefined);
+        throw new AppError(
+          ERROR_CODES.UNAVAILABLE,
+          "Local embedding backend response exceeds size limit",
+          { details: { maxBytes } },
+        );
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (cause) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding response is not valid UTF-8", { cause });
   }
 }
 
