@@ -48,9 +48,10 @@ an in-memory account and fake sender. The user confirmed that they saw and
 declined the prompt; execution returned `APPROVAL_REQUIRED` and did not reach
 the fake sender. The server now returns a normal, readable declined/cancelled
 result instead; MCP integration fixtures verify decline, cancellation, and an
-unchecked approval do not dispatch. An earlier fake-sender execution returned
-success, but whether the user approved its prompt was not established. This
-does not verify a live WhatsApp send through the in-app approval path.
+unchecked approval do not dispatch. In a separate synthetic OpenCode test, the
+user confirmed explicitly approving the form and the in-memory fake sender
+returned `synthetic-dispatch-only`. No WhatsApp message was sent. This does not
+verify a live WhatsApp send through the in-app approval path.
 
 ## Claude Desktop / Claude Code — not yet verified
 
