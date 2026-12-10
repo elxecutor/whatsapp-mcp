@@ -57,24 +57,32 @@ export class EventIngestion {
     });
   }
 
-  chatsUpsert(chats: Record<string, unknown>[]): void {
+  private saveChats(chats: Record<string, unknown>[]): void {
     for (const chat of chats) this.#repository.saveChat(chat);
   }
 
+  chatsUpsert(chats: Record<string, unknown>[]): void {
+    this.saveChats(chats);
+  }
+
   chatsUpdate(chats: Record<string, unknown>[]): void {
-    for (const chat of chats) this.#repository.saveChat(chat);
+    this.saveChats(chats);
   }
 
   chatsDelete(jids: string[]): void {
     for (const jid of jids) this.#repository.tombstoneChat(jid);
   }
 
-  contactsUpsert(contacts: Record<string, unknown>[]): void {
+  private saveContacts(contacts: Record<string, unknown>[]): void {
     for (const contact of contacts) this.#repository.saveContact(contact);
   }
 
+  contactsUpsert(contacts: Record<string, unknown>[]): void {
+    this.saveContacts(contacts);
+  }
+
   contactsUpdate(contacts: Record<string, unknown>[]): void {
-    for (const contact of contacts) this.#repository.saveContact(contact);
+    this.saveContacts(contacts);
   }
 
   messagesUpsert(data: Record<string, unknown>): void {
