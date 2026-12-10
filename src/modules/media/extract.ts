@@ -16,6 +16,18 @@ const MAX_DOCX_XML_BYTES = 5 * 1024 * 1024;
 const textExtensions = new Set([".txt", ".md", ".csv", ".log"]);
 const DOCX_XML_PART = "word/document.xml";
 
+function boundedText(fullText: string): { text: string; truncated: boolean } {
+  const output = Buffer.from(fullText, "utf8");
+  const truncated = output.length > MAX_TEXT_BYTES;
+  const text = truncated
+    ? output
+        .subarray(0, MAX_TEXT_BYTES)
+        .toString("utf8")
+        .replace(/\uFFFD+$/g, "")
+    : fullText;
+  return { text, truncated };
+}
+
 function docxXmlSize(data: Uint8Array): number {
   const minEocd = Math.max(0, data.length - 65_557);
   let eocd = -1;
@@ -216,14 +228,7 @@ export class DocumentExtraction {
         } catch {
           throw new AppError(ERROR_CODES.UNSUPPORTED, "Text document is not valid UTF-8");
         }
-        const output = Buffer.from(fullText, "utf8");
-        const truncated = output.length > MAX_TEXT_BYTES;
-        const text = truncated
-          ? output
-              .subarray(0, MAX_TEXT_BYTES)
-              .toString("utf8")
-              .replace(/\uFFFD+$/g, "")
-          : fullText;
+        const { text, truncated } = boundedText(fullText);
         return {
           text,
           format: extension.slice(1),
@@ -246,15 +251,9 @@ export class DocumentExtraction {
             "JSON document is malformed or not valid UTF-8",
           );
         }
-        const output = Buffer.from(fullText, "utf8");
-        const truncated = output.length > MAX_TEXT_BYTES;
+        const { text, truncated } = boundedText(fullText);
         return {
-          text: truncated
-            ? output
-                .subarray(0, MAX_TEXT_BYTES)
-                .toString("utf8")
-                .replace(/\uFFFD+$/g, "")
-            : fullText,
+          text,
           format: "json",
           pageCount: null,
           pagesExtracted: null,
@@ -275,14 +274,7 @@ export class DocumentExtraction {
             throw new Error("document part size mismatch");
           }
           const fullText = extractDocxText(xml);
-          const output = Buffer.from(fullText, "utf8");
-          const truncated = output.length > MAX_TEXT_BYTES;
-          const text = truncated
-            ? output
-                .subarray(0, MAX_TEXT_BYTES)
-                .toString("utf8")
-                .replace(/\uFFFD+$/g, "")
-            : fullText;
+          const { text, truncated } = boundedText(fullText);
           return {
             text,
             format: "docx",

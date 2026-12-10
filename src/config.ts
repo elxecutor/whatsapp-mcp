@@ -61,12 +61,7 @@ function absolutePath(value: string, cwd: string): string {
   return resolve(cwd, expandHome(value));
 }
 
-/**
- * Parse and validate configuration. Invalid values fail fast with a stable
- * CONFIG_INVALID error rather than falling back silently.
- */
-export function loadConfig(options: LoadConfigOptions = {}): Config {
-  const originalEnv = options.env ?? process.env;
+function resolveAliases(originalEnv: Record<string, string | undefined>) {
   const env = { ...originalEnv };
   // Refuse disagreement rather than silently selecting a different account or path.
   for (const name of Object.keys(envSchema.shape)) {
@@ -81,6 +76,33 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     }
     if (provided[0]) env[name] = originalEnv[provided[0]];
   }
+  return env;
+}
+
+function validateLoopbackEndpoint(value: string | undefined, name: "Whisper" | "Embedding"): void {
+  if (value === undefined) return;
+  const endpoint = new URL(value);
+  if (
+    endpoint.protocol !== "http:" ||
+    !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
+    endpoint.username !== "" ||
+    endpoint.password !== "" ||
+    endpoint.search !== "" ||
+    endpoint.hash !== ""
+  ) {
+    throw new AppError(
+      ERROR_CODES.CONFIG_INVALID,
+      `${name} endpoint must be a plain HTTP URL on a numeric loopback address without credentials or query parameters`,
+    );
+  }
+}
+
+/**
+ * Parse and validate configuration. Invalid values fail fast with a stable
+ * CONFIG_INVALID error rather than falling back silently.
+ */
+export function loadConfig(options: LoadConfigOptions = {}): Config {
+  const env = resolveAliases(options.env ?? process.env);
   const cwd = options.cwd ?? process.cwd();
 
   const parsed = envSchema.safeParse(env);
@@ -96,39 +118,9 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
 
   const values = parsed.data;
   const whisperEndpoint = values.WHATSAPP_MCP_WHISPER_ENDPOINT;
-  if (whisperEndpoint !== undefined) {
-    const endpoint = new URL(whisperEndpoint);
-    if (
-      endpoint.protocol !== "http:" ||
-      !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
-      endpoint.username !== "" ||
-      endpoint.password !== "" ||
-      endpoint.search !== "" ||
-      endpoint.hash !== ""
-    ) {
-      throw new AppError(
-        ERROR_CODES.CONFIG_INVALID,
-        "Whisper endpoint must be a plain HTTP URL on a numeric loopback address without credentials or query parameters",
-      );
-    }
-  }
+  validateLoopbackEndpoint(whisperEndpoint, "Whisper");
   const embeddingEndpoint = values.WHATSAPP_MCP_EMBEDDING_ENDPOINT;
-  if (embeddingEndpoint !== undefined) {
-    const endpoint = new URL(embeddingEndpoint);
-    if (
-      endpoint.protocol !== "http:" ||
-      !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
-      endpoint.username !== "" ||
-      endpoint.password !== "" ||
-      endpoint.search !== "" ||
-      endpoint.hash !== ""
-    ) {
-      throw new AppError(
-        ERROR_CODES.CONFIG_INVALID,
-        "Embedding endpoint must be a plain HTTP URL on a numeric loopback address without credentials or query parameters",
-      );
-    }
-  }
+  validateLoopbackEndpoint(embeddingEndpoint, "Embedding");
   const dataDir = absolutePath(values.WHATSAPP_MCP_DATA_DIR ?? "./data", cwd);
   const dbPath = absolutePath(values.WHATSAPP_MCP_DB_PATH ?? "whatsapp.db", dataDir);
   const mediaDir = absolutePath(values.WHATSAPP_MCP_MEDIA_DIR ?? "media", dataDir);

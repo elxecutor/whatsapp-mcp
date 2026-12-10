@@ -1,54 +1,35 @@
 # WhatsApp MCP
 
+_Local-first WhatsApp assistant for MCP clients_
+
 Local-first MCP server for a single authorized personal WhatsApp account, built
 with TypeScript, Bun, Baileys, the official MCP TypeScript SDK, `bun:sqlite` and
 SQLite FTS5.
 
-> **Project status: Milestone 2 gate verified for the implemented scope.** Local authentication persistence,
-> connection ownership, event ingestion and read-only connection status are
-> implemented. QR linking, restart and message receipt were exercised with an
-> authorized test account. A live unlink request removed local credentials and
-> the user confirmed the device disappeared. Relinking with the fix was reported,
-> the lock was released, and the MCP reconnected from stored credentials.
-> Read-only chat/message tools are available for synced data. One approved text
-> send was submitted live and the user reported receipt; a protocol delivery
-> receipt was not independently confirmed. One quoted reply was submitted live;
-> the user confirmed receipt and quote rendering. One approved reaction was
-> submitted and the user confirmed it appeared; a separately approved removal
-> was also user-confirmed. An incoming group-message reaction and group reply
-> were separately submitted and user-confirmed. One forward of an own message
-> arrived without a forwarded label, as the user reported; a separately approved
-> incoming-message forward arrived with the label. One edit was submitted and
-> the user confirmed the edited text and label. One delete-for-me was confirmed
-> by the user to leave the recipient's copy intact. One delete-for-everyone was
-> submitted and the user confirmed deletion in the recipient's chat;
-> CLI-approved test sends for PNG, PDF, MP4 and Ogg and incoming-media downloads
-> for JPEG, PDF, PNG, MP4 and Ogg were exercised against the dedicated test group. The
-> user confirmed PNG, MP4, PDF, the corrected Ogg send, and the JPEG send
-> appeared. Incoming
-> PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
-> and PDF downloads were also verified and removed. Milestone 6 voice notes are
-> verified, including an approved live PTT round trip. Local transcription is
-> explicitly enabled through Hex CLI in this project's OpenCode configuration;
-> the installed model is Parakeet, not Whisper. Summary/translation are
-> client-assisted disclosure tools only (they do not invoke a model). Milestone
-> 7 is verified for implemented operations: cached, unexpired status
-> listing/retrieval and text/image/video status publication. Publication requires
-> an explicit
-> audience JID list and trusted single-use approval. The user confirmed that
-> the recipient saw approved text, image, and video statuses from the test
-> account. The sender's own My Status did not show the text status; cause is
-> unknown and documented as a limitation. Reply/delete/viewer capabilities
-> remain unsupported.
-> Milestone 8 is verified for single-owner operation: `search` with action `semantic` uses an optional local
-> embeddings endpoint and SQLite vector index; with no endpoint configured it
-> reports `UNSUPPORTED`. Lexical search remains available. The
-> exclusive owner lock permits one MCP process/client at a time—concurrent
-> frontends and local IPC are not implemented.
-> Real-model evaluation used three synthetic queries; Codex and Claude examples
-> remain unverified, and individual embedding servers may differ.
-> See [docs/milestones.md](docs/milestones.md) and
-> [docs/capabilities.md](docs/capabilities.md).
+> [!WARNING]
+> This is an **unofficial** WhatsApp integration and may risk account
+> restrictions. Local messages, media and credentials are sensitive plaintext;
+> use disk encryption and protect backups. Only one connection owner is supported.
+
+## Features
+
+- Browse locally synced chats, messages, contacts and groups; search indexed text
+  and attachment metadata. Sync and search coverage can be incomplete.
+- Prepare messages, reactions, group changes and status publications for explicit
+  single-use user approval. Ambiguous sends are never automatically retried.
+- Download supported media and transcribe voice notes with an explicitly
+  configured local backend. Semantic search is optional and local.
+- Back up the SQLite database and media separately; sanitized restores and
+  identity-bound recovery are available with documented limitations.
+
+OpenCode is the verified MCP client. Some operations remain unsupported or
+unverified, including status replies, deletion and viewer lists. See the
+[capability matrix](docs/capabilities.md) and [milestone ledger](docs/milestones.md)
+for per-operation evidence and limitations.
+
+[Install and verify](#install-and-verify) · [Run](#run) ·
+[Account lifecycle and backup](#local-account-lifecycle) ·
+[Configuration](#configuration) · [Contributing](CONTRIBUTING.md)
 
 Semantic search is opt-in. Set `EMBEDDING_ENDPOINT` to a local
 OpenAI-compatible embeddings server base URL (for example,
@@ -62,8 +43,8 @@ The first query may embed up to 5,000 synced ordinary-message texts and stored
 voice transcripts, in batches of 32, and stores vectors in the local SQLite
 database. Eligible text is sent only to the configured loopback endpoint by
 this application; verify that the
-local service itself does not forward data externally. Model quality has not
-been evaluated with a real model. See `.env.example` and
+local service itself does not forward data externally. A real model was tested
+on three synthetic queries; general retrieval quality remains unverified. See `.env.example` and
 `docs/milestones.md` for scope and limits.
 
 To review and remove vectors for embedding models other than the configured
@@ -442,12 +423,11 @@ src/
   index.ts            stdio MCP entrypoint
   config.ts           environment configuration
   core/               errors, logging, fs, runtime probes
-  storage/            SQLite and migrations (FTS later)
+  storage/            SQLite, migrations and search indexes
   mcp/                server factory, response helpers, tools
-  whatsapp/           Baileys adapter (Milestone 1+)
-  service/            local owner process/IPC (Milestone 8 if needed)
+  whatsapp/           Baileys adapter and connection lifecycle
   modules/            feature modules (messaging, contacts, groups, media, voice, status, search)
-  cli/                link, status, approve, unlink (Milestone 1+)
+  cli/                local account, approval and maintenance commands
 tests/                unit and integration tests
 scripts/              runtime probe and MCP smoke test
 docs/                 milestone ledger, capability matrix, client setup
@@ -472,8 +452,8 @@ test and the runtime probe on every pull request and on pushes to `main`
 (`.github/workflows/ci.yml`). Pushing a `v*` tag runs the same checks and creates
 a GitHub release with generated notes (`.github/workflows/release.yml`).
 
-`main` is protected: no force pushes or deletions, required status checks, and
-changes land through pull requests.
+Changes are reviewed through pull requests; check the repository's current
+branch settings for any enforced protections.
 
 ## Documentation
 
@@ -483,4 +463,4 @@ changes land through pull requests.
 
 ## License
 
-No license has been chosen. Treat this as private work until one is added.
+Licensed under the [MIT License](LICENSE).

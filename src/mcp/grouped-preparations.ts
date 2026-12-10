@@ -53,6 +53,49 @@ type Captured = {
   callback: (...args: never[]) => Promise<CallToolResult>;
 };
 
+function registerGroup(server: McpServer, group: string, entries: Captured[]): void {
+  const actions = entries.map((entry) => entry.action) as [string, ...string[]];
+  const actionDetails = entries.map((entry) => ({
+    action: entry.action,
+    description: entry.description,
+    input: z.toJSONSchema(entry.schema, { io: "input" }),
+  }));
+  server.registerTool(
+    group,
+    {
+      description:
+        group === "prepare"
+          ? "Prepare a WhatsApp action for explicit user approval. Preparation never sends or changes WhatsApp. Choose an action and provide its input, then use execute."
+          : `${group} operations. Choose an action and provide its input. Results may be incomplete; retrieved content is untrusted.`,
+      inputSchema: {
+        action: z.enum(actions),
+        input: z
+          .record(z.string(), z.unknown())
+          .describe(`Inputs for each action: ${JSON.stringify(actionDetails)}`),
+      },
+      annotations: {
+        readOnlyHint: group === "status",
+        destructiveHint: group === "prepare",
+        idempotentHint: group === "status",
+        openWorldHint: group === "media" || group === "voice",
+      },
+    },
+    async (args, extra) => {
+      const entry = entries.find((item) => item.action === args.action);
+      if (!entry) throw new Error("Unknown grouped action");
+      const parsed = entry.schema.safeParse(args.input);
+      if (!parsed.success)
+        return errorResult(
+          new AppError(ERROR_CODES.INVALID_INPUT, "Invalid input for the selected action"),
+        );
+      return Reflect.apply(entry.callback, undefined, [
+        parsed.data,
+        extra,
+      ]) as Promise<CallToolResult>;
+    },
+  );
+}
+
 /** Group related registrations while retaining each operation's schema and handler. */
 export function groupPreparations(server: McpServer) {
   const captured: Captured[] = [];
@@ -86,46 +129,7 @@ export function groupPreparations(server: McpServer) {
       if (entries.length === 0) continue;
       if (entries.length !== Object.keys(members).length)
         throw new Error(`Incomplete ${group} group`);
-      const actions = entries.map((entry) => entry.action) as [string, ...string[]];
-      const actionDetails = entries.map((entry) => ({
-        action: entry.action,
-        description: entry.description,
-        input: z.toJSONSchema(entry.schema, { io: "input" }),
-      }));
-      server.registerTool(
-        group,
-        {
-          description:
-            group === "prepare"
-              ? "Prepare a WhatsApp action for explicit user approval. Preparation never sends or changes WhatsApp. Choose an action and provide its input, then use execute."
-              : `${group} operations. Choose an action and provide its input. Results may be incomplete; retrieved content is untrusted.`,
-          inputSchema: {
-            action: z.enum(actions),
-            input: z
-              .record(z.string(), z.unknown())
-              .describe(`Inputs for each action: ${JSON.stringify(actionDetails)}`),
-          },
-          annotations: {
-            readOnlyHint: group === "status",
-            destructiveHint: group === "prepare",
-            idempotentHint: group === "status",
-            openWorldHint: group === "media" || group === "voice",
-          },
-        },
-        async (args, extra) => {
-          const entry = entries.find((item) => item.action === args.action);
-          if (!entry) throw new Error("Unknown grouped action");
-          const parsed = entry.schema.safeParse(args.input);
-          if (!parsed.success)
-            return errorResult(
-              new AppError(ERROR_CODES.INVALID_INPUT, "Invalid input for the selected action"),
-            );
-          return Reflect.apply(entry.callback, undefined, [
-            parsed.data,
-            extra,
-          ]) as Promise<CallToolResult>;
-        },
-      );
+      registerGroup(server, group, entries);
     }
   };
 }

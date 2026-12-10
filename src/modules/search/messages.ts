@@ -25,6 +25,28 @@ type SearchRow = {
 };
 const identifier = /^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/;
 
+function decodeCursor(
+  cursor: string | undefined,
+  binding: string,
+): [number, string, string, string] | null {
+  if (!cursor) return null;
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (
+      !Array.isArray(value) ||
+      value.length !== 5 ||
+      value[0] !== binding ||
+      typeof value[1] !== "number" ||
+      !Number.isFinite(value[1]) ||
+      !value.slice(2).every((v) => typeof v === "string" && Buffer.byteLength(v, "utf8") <= 255)
+    )
+      throw new Error();
+    return [value[1], value[2], value[3], value[4]];
+  } catch {
+    throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid message search cursor");
+  }
+}
+
 export class MessageSearch {
   constructor(private readonly repo: WhatsAppRepository) {}
 
@@ -63,24 +85,7 @@ export class MessageSearch {
         ]),
       )
       .digest("hex");
-    let after: [number, string, string, string] | null = null;
-    if (input.cursor) {
-      try {
-        const value: unknown = JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8"));
-        if (
-          !Array.isArray(value) ||
-          value.length !== 5 ||
-          value[0] !== binding ||
-          typeof value[1] !== "number" ||
-          !Number.isFinite(value[1]) ||
-          !value.slice(2).every((v) => typeof v === "string" && Buffer.byteLength(v, "utf8") <= 255)
-        )
-          throw new Error();
-        after = [value[1], value[2], value[3], value[4]];
-      } catch {
-        throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid message search cursor");
-      }
-    }
+    const after = decodeCursor(input.cursor, binding);
     const rows = this.repo.db
       .query(`
       WITH hits AS MATERIALIZED (

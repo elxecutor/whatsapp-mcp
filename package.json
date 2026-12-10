@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Local-first WhatsApp MCP server for a single authorized personal account",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",

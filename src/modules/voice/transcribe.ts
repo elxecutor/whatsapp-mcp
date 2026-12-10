@@ -66,6 +66,30 @@ async function boundedText(response: Response): Promise<string> {
   ).toString("utf8");
 }
 
+function parseTranscription(data: unknown, defaultModel: string): TranscriptionResult {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Local transcription response is invalid");
+  }
+  const payload = data as Record<string, unknown>;
+  if (
+    typeof payload.text !== "string" ||
+    Buffer.byteLength(payload.text, "utf8") > MAX_RESPONSE_BYTES ||
+    (payload.language !== undefined &&
+      payload.language !== null &&
+      (typeof payload.language !== "string" || Buffer.byteLength(payload.language, "utf8") > 64)) ||
+    (payload.model !== undefined &&
+      (typeof payload.model !== "string" || Buffer.byteLength(payload.model, "utf8") > 128))
+  ) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, "Local transcription response is invalid");
+  }
+  return {
+    text: payload.text,
+    language: typeof payload.language === "string" ? payload.language : null,
+    model: typeof payload.model === "string" ? payload.model : defaultModel,
+    backend: "local-whisper-compatible",
+  };
+}
+
 /**
  * OpenAI-compatible `/v1/audio/transcriptions` client restricted to a numeric
  * loopback endpoint. There is no remote fallback and redirects are rejected.
@@ -150,28 +174,7 @@ export class LocalWhisperTranscriber {
         if (error instanceof AppError) throw error;
         throw new AppError(ERROR_CODES.UNAVAILABLE, "Local transcription response is invalid");
       }
-      if (data === null || typeof data !== "object" || Array.isArray(data)) {
-        throw new AppError(ERROR_CODES.UNAVAILABLE, "Local transcription response is invalid");
-      }
-      const payload = data as Record<string, unknown>;
-      if (
-        typeof payload.text !== "string" ||
-        Buffer.byteLength(payload.text, "utf8") > MAX_RESPONSE_BYTES ||
-        (payload.language !== undefined &&
-          payload.language !== null &&
-          (typeof payload.language !== "string" ||
-            Buffer.byteLength(payload.language, "utf8") > 64)) ||
-        (payload.model !== undefined &&
-          (typeof payload.model !== "string" || Buffer.byteLength(payload.model, "utf8") > 128))
-      ) {
-        throw new AppError(ERROR_CODES.UNAVAILABLE, "Local transcription response is invalid");
-      }
-      return {
-        text: payload.text,
-        language: typeof payload.language === "string" ? payload.language : null,
-        model: typeof payload.model === "string" ? payload.model : this.model,
-        backend: "local-whisper-compatible",
-      };
+      return parseTranscription(data, this.model);
     } catch (error) {
       if (error instanceof AppError) throw error;
       if (controller.signal.aborted) {

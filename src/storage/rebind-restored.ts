@@ -14,6 +14,26 @@ function normalizedIdentity(value: unknown, domain: "s.whatsapp.net" | "lid"): s
   return jidNormalizedUser(value);
 }
 
+function verifyIdentity(
+  expected: { expected_jid: string | null; expected_lid: string | null },
+  state: { me_jid: string | null; me_lid: string | null },
+  credentials: { me?: { id?: unknown; lid?: unknown } },
+): void {
+  for (const [domain, original, observed, credentialIdentity] of [
+    ["s.whatsapp.net", expected.expected_jid, state.me_jid, credentials.me?.id],
+    ["lid", expected.expected_lid, state.me_lid, credentials.me?.lid],
+  ] as const) {
+    const known = normalizedIdentity(original, domain);
+    if (
+      !known ||
+      known !== normalizedIdentity(observed, domain) ||
+      known !== normalizedIdentity(credentialIdentity, domain)
+    ) {
+      throw new AppError(ERROR_CODES.CONFLICT, "Recovery identity is missing or does not match");
+    }
+  }
+}
+
 async function checkedDirectory(input: string): Promise<string> {
   const path = resolve(input);
   const stat = await lstat(path);
@@ -119,22 +139,7 @@ export async function rebindRestoredAccount(
       } catch {
         throw new AppError(ERROR_CODES.UNAVAILABLE, "Probe credentials are malformed");
       }
-      for (const [domain, original, observed, credentialIdentity] of [
-        ["s.whatsapp.net", expected.expected_jid, state.me_jid, credentials.me?.id],
-        ["lid", expected.expected_lid, state.me_lid, credentials.me?.lid],
-      ] as const) {
-        const known = normalizedIdentity(original, domain);
-        if (
-          !known ||
-          known !== normalizedIdentity(observed, domain) ||
-          known !== normalizedIdentity(credentialIdentity, domain)
-        ) {
-          throw new AppError(
-            ERROR_CODES.CONFLICT,
-            "Recovery identity is missing or does not match",
-          );
-        }
-      }
+      verifyIdentity(expected, state, credentials);
       const occupied = destination
         .query(`
         SELECT (SELECT COUNT(*) FROM auth_creds WHERE account_id=?) +

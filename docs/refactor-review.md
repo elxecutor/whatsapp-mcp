@@ -1,0 +1,27 @@
+# Repository refactor review
+
+This is a maintainability review of the repository's major code areas, not a
+security audit or a claim that every branch of every function was independently
+verified. Refactorings preserve the public MCP interface and existing behavior;
+live WhatsApp mutations were not performed for this review.
+
+| Area                             | Review and outcome                                                                                                                                                                                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry points and CLI             | Reviewed startup/shutdown and command dispatch. Backup and terminal approval workflows were separated from the main CLI; process and approval behavior remain unchanged.                                                                                                                                   |
+| Core                             | Reviewed configuration, approvals, redaction, filesystem and shutdown boundaries. Configuration alias resolution and loopback validation were separated; approval display was separated from decision handling. The canonical approval binding and logger redaction rules were deliberately not rewritten. |
+| MCP                              | Reviewed registration, grouped operations, results and elicitation. Group registration was extracted without changing the exposed tool list or annotations.                                                                                                                                                |
+| WhatsApp                         | Reviewed adapter, auth persistence, event ingestion, connection lifecycle and locking. Event-envelope dispatch and signal-key decoding were consolidated; reconnect, logout and lock ownership rules were left intact.                                                                                     |
+| Storage                          | Reviewed migrations, repository authentication, backup, sanitized restore, rebind and media backup. Auth parsing, restore identity checks, sanitization and bounded media copying were separated. Migration SQL and transaction/cleanup order were deliberately preserved.                                 |
+| Messaging and chats              | Reviewed read projections, action validation, dispatch and approval boundaries. Messaging schemas were separated from mutation logic while retaining exports; chat mutations remain independently tested.                                                                                                  |
+| Contacts and groups              | Reviewed read projections and group mutation boundaries. Participant response mapping was separated; no identity aliases are inferred.                                                                                                                                                                     |
+| Search                           | Reviewed lexical, metadata and semantic search. Message cursor parsing and embedding response validation were isolated; query ranking and indexing semantics were preserved.                                                                                                                               |
+| Media and documents              | Reviewed download, metadata, send and extraction paths. Text truncation is shared across supported text formats; format validation, confined paths and download safeguards were not rewritten.                                                                                                             |
+| Voice                            | Reviewed voice-note reads, local transcription, FFmpeg and Hex adapters. Private audio reading and transcription response validation were isolated; backend selection and subprocess behavior remain unchanged.                                                                                            |
+| Status                           | Reviewed cached status reads and publication. Cursor decoding was isolated and malformed/cross-account cursor tests were added; unsupported status operations remain unsupported.                                                                                                                          |
+| Tests, scripts and project setup | Reviewed offline test commands, isolation helper, MCP smoke, benchmarks, client examples and CI configuration. No live credentials or messages are used by the default regression.                                                                                                                         |
+
+The largest remaining modules—message mutation dispatch, semantic indexing,
+SQLite migrations and connection lifecycle—still have significant complexity.
+They were not mechanically split: their snapshot binding, transaction ordering,
+pagination and reconnect behavior are security/reliability-sensitive. Further
+changes should be scoped to a specific problem with characterization tests.

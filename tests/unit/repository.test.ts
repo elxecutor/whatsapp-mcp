@@ -214,6 +214,25 @@ describe("WhatsAppRepository", () => {
     expect(await auth.state.keys.get("session", ["peer.1"])).toEqual({});
   });
 
+  test("rehydrates app-state keys consistently for lookup and enumeration", async () => {
+    const repository = createRepository();
+    repository.saveCreds(initAuthCreds());
+    const auth = createAuthState(repository);
+    await auth.state.keys.set({
+      "app-state-sync-key": {
+        fixture: { keyData: new Uint8Array([1, 2, 3]), timestamp: 42 },
+      },
+    });
+    const read = await auth.state.keys.get("app-state-sync-key", ["fixture"]);
+    const list = auth.state.keys.list;
+    if (!list) throw new Error("key enumeration not implemented");
+    const pairs = await Array.fromAsync(list("app-state-sync-key"));
+    expect(read.fixture?.constructor.name).toBe("AppStateSyncKeyData");
+    expect(pairs[0]?.[1]?.constructor.name).toBe("AppStateSyncKeyData");
+    expect(Array.from(read.fixture?.keyData ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(pairs[0]?.[1]?.keyData ?? [])).toEqual([1, 2, 3]);
+  });
+
   test("deduplicates messages and preserves tombstones against replay", () => {
     const repository = createRepository();
     const message = {

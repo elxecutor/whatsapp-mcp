@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { AppError, ERROR_CODES } from "../core/errors";
@@ -43,6 +43,28 @@ async function checkPrivateDirectory(path: string): Promise<void> {
   }
 }
 
+async function copyAndHash(input: FileHandle, output: FileHandle, originalSize: number) {
+  const hash = createHash("sha256");
+  const buffer = Buffer.alloc(64 * 1024);
+  let total = 0;
+  while (true) {
+    const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
+    if (!bytesRead) break;
+    total += bytesRead;
+    if (total > originalSize || total > MAX_FILE) {
+      throw new AppError(ERROR_CODES.CONFLICT, "Media file changed during copying");
+    }
+    hash.update(buffer.subarray(0, bytesRead));
+    let offset = 0;
+    while (offset < bytesRead) {
+      const { bytesWritten } = await output.write(buffer, offset, bytesRead - offset);
+      if (!bytesWritten) throw new Error("Unable to write media backup");
+      offset += bytesWritten;
+    }
+  }
+  return { total, digest: hash.digest("hex") };
+}
+
 async function copyPrivateFile(
   source: string,
   destination: string,
@@ -73,26 +95,8 @@ async function copyPrivateFile(
       0o600,
     );
     try {
-      const hash = createHash("sha256");
-      const buffer = Buffer.alloc(64 * 1024);
-      let total = 0;
-      while (true) {
-        const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
-        if (!bytesRead) break;
-        total += bytesRead;
-        if (total > before.size || total > MAX_FILE) {
-          throw new AppError(ERROR_CODES.CONFLICT, "Media file changed during copying");
-        }
-        hash.update(buffer.subarray(0, bytesRead));
-        let offset = 0;
-        while (offset < bytesRead) {
-          const { bytesWritten } = await output.write(buffer, offset, bytesRead - offset);
-          if (!bytesWritten) throw new Error("Unable to write media backup");
-          offset += bytesWritten;
-        }
-      }
+      const { total, digest } = await copyAndHash(input, output, before.size);
       const after = await input.stat();
-      const digest = hash.digest("hex");
       if (
         total !== before.size ||
         after.size !== before.size ||

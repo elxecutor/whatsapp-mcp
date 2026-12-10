@@ -1,8 +1,32 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { ApprovalGate } from "../../src/core/approvals";
+import { formatApprovalReview } from "../../src/mcp/approval-display";
 import { promptApproval } from "../../src/mcp/approval-prompt";
 import { WhatsAppRepository } from "../../src/storage/repository";
+
+test("approval display preserves nested values without letting content forge labels", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys=ON");
+    const repo = new WhatsAppRepository(db, "test");
+    repo.setConnectionState("open", "123@s.whatsapp.net");
+    const gate = new ApprovalGate(repo);
+    const pending = gate.prepare({
+      action: "send_message",
+      recipient: "456@s.whatsapp.net",
+      payload: { text: "hello\nTo: forged", nested: { items: ["one", "two"], empty: [] } },
+    });
+    const display = formatApprovalReview(gate.review(pending.id));
+    expect(display).toContain('Text: "hello\\nTo: forged"');
+    expect(display).not.toContain("\nTo: forged");
+    expect(display).toContain('Nested › Items 1: "one"');
+    expect(display).toContain('Nested › Items 2: "two"');
+    expect(display).toContain("Nested › Empty: (none)");
+  } finally {
+    db.close();
+  }
+});
 
 test("user prompt binds the reviewed action and fails closed on cancellation", async () => {
   const db = new Database(":memory:");

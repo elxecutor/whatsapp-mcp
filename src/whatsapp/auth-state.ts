@@ -4,8 +4,17 @@ import {
   proto,
   type SignalDataSet,
   type SignalDataType,
+  type SignalDataTypeMap,
 } from "@whiskeysockets/baileys";
 import type { WhatsAppRepository } from "../storage/repository";
+
+function decodeSignalKey<T extends SignalDataType>(type: T, value: unknown): SignalDataTypeMap[T] {
+  const decoded =
+    type === "app-state-sync-key" && value
+      ? proto.Message.AppStateSyncKeyData.fromObject(value)
+      : value;
+  return decoded as SignalDataTypeMap[T];
+}
 
 /** SQLite-backed, transactionally persisted Baileys auth state. */
 export function createAuthState(repository: WhatsAppRepository): {
@@ -24,16 +33,11 @@ export function createAuthState(repository: WhatsAppRepository): {
         get: async <T extends SignalDataType>(
           type: T,
           ids: string[],
-        ): Promise<Record<string, import("@whiskeysockets/baileys").SignalDataTypeMap[T]>> => {
+        ): Promise<Record<string, SignalDataTypeMap[T]>> => {
           const raw = repository.getKeys(type, ids);
-          const result: Record<string, import("@whiskeysockets/baileys").SignalDataTypeMap[T]> = {};
+          const result: Record<string, SignalDataTypeMap[T]> = {};
           for (const [id, value] of Object.entries(raw)) {
-            result[id] =
-              type === "app-state-sync-key" && value
-                ? (proto.Message.AppStateSyncKeyData.fromObject(
-                    value,
-                  ) as unknown as import("@whiskeysockets/baileys").SignalDataTypeMap[T])
-                : (value as import("@whiskeysockets/baileys").SignalDataTypeMap[T]);
+            result[id] = decodeSignalKey(type, value);
           }
           return result;
         },
@@ -43,14 +47,7 @@ export function createAuthState(repository: WhatsAppRepository): {
           repository.listKeyIds(type) as AsyncIterable<string>,
         list: async function* <T extends SignalDataType>(type: T) {
           for await (const [id, value] of repository.listKeys(type)) {
-            const decoded =
-              type === "app-state-sync-key" && value
-                ? proto.Message.AppStateSyncKeyData.fromObject(value)
-                : value;
-            yield [
-              id,
-              decoded as unknown as import("@whiskeysockets/baileys").SignalDataTypeMap[T],
-            ] as const;
+            yield [id, decodeSignalKey(type, value)] as const;
           }
         },
       },

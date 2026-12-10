@@ -5,6 +5,26 @@ import { STATUS_EXPIRY_MS, STATUS_JID, StatusReads } from "../../src/modules/sta
 import { WhatsAppRepository } from "../../src/storage/repository";
 
 describe("cached WhatsApp status reads", () => {
+  test("rejects malformed and oversized status cursors", () => {
+    const db = new Database(":memory:");
+    try {
+      const reads = new StatusReads(new WhatsAppRepository(db, "status-test"));
+      for (const cursor of [
+        "",
+        "x".repeat(2049),
+        "not-json",
+        Buffer.from(JSON.stringify(["status-test", 1, "", "author"])).toString("base64url"),
+        Buffer.from(JSON.stringify(["other-account", 1, "id", "author"])).toString("base64url"),
+      ]) {
+        expect(() => reads.list({ limit: 1, cursor })).toThrow(
+          expect.objectContaining({ code: "INVALID_INPUT" }),
+        );
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   test("lists only unexpired cached status stories with safe text metadata and cursor", () => {
     const db = new Database(":memory:");
     try {

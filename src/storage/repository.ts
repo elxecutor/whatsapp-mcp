@@ -34,6 +34,14 @@ function isoNow(): string {
   return new Date().toISOString();
 }
 
+function parseStoredAuth<T>(json: string, message: string, details: Record<string, string>): T {
+  try {
+    return JSON.parse(json, BufferJSON.reviver) as T;
+  } catch (cause) {
+    throw new AppError(ERROR_CODES.UNAVAILABLE, message, { details, cause });
+  }
+}
+
 /** Local repository for Baileys auth and normalized, deduplicated event data. */
 export class WhatsAppRepository {
   readonly #db: Database;
@@ -113,14 +121,11 @@ export class WhatsAppRepository {
       .query("SELECT value_json FROM auth_creds WHERE account_id = ?")
       .get(this.#accountId) as { value_json: string } | null;
     if (!row) return undefined;
-    try {
-      return JSON.parse(row.value_json, BufferJSON.reviver) as AuthenticationCreds;
-    } catch (cause) {
-      throw new AppError(ERROR_CODES.UNAVAILABLE, "Stored authentication credentials are corrupt", {
-        details: { accountId: this.#accountId },
-        cause,
-      });
-    }
+    return parseStoredAuth<AuthenticationCreds>(
+      row.value_json,
+      "Stored authentication credentials are corrupt",
+      { accountId: this.#accountId },
+    );
   }
 
   saveCreds(creds: AuthenticationCreds): void {
@@ -140,14 +145,9 @@ export class WhatsAppRepository {
     for (const id of ids) {
       const row = select.get(this.#accountId, type, id) as { value_json: string } | null;
       if (row) {
-        try {
-          result[id] = JSON.parse(row.value_json, BufferJSON.reviver);
-        } catch (cause) {
-          throw new AppError(ERROR_CODES.UNAVAILABLE, "Stored authentication key is corrupt", {
-            details: { type },
-            cause,
-          });
-        }
+        result[id] = parseStoredAuth(row.value_json, "Stored authentication key is corrupt", {
+          type,
+        });
       }
     }
     return result;
