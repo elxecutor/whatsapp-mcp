@@ -77,8 +77,9 @@ export function redact(value: unknown, depth = 0, seen = new WeakSet<object>()):
   }
   if (value instanceof Error) {
     return {
-      name: value.name,
-      message: truncateString(value.message),
+      // Third-party error names and messages can contain credentials or content.
+      name: value instanceof AppError ? "AppError" : "Error",
+      message: REDACTED,
       ...(value instanceof AppError
         ? {
             code: value.code,
@@ -112,7 +113,11 @@ export function redact(value: unknown, depth = 0, seen = new WeakSet<object>()):
     }
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      result[key] = SENSITIVE_KEY_PATTERN.test(key) ? REDACTED : redact(entry, depth + 1, seen);
+      result[key] =
+        SENSITIVE_KEY_PATTERN.test(key) ||
+        (key.toLowerCase() === "error" && typeof entry === "string")
+          ? REDACTED
+          : redact(entry, depth + 1, seen);
     }
     return result;
   }

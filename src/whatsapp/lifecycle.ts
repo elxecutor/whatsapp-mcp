@@ -76,6 +76,7 @@ export class WhatsAppLifecycle {
   #auth: AuthenticationState | undefined;
   #started = false;
   #stopping = false;
+  #terminalDisconnect = false;
   #reconnectAttempt = 0;
   #nextReconnectAt: string | undefined;
   #lastDisconnectCode: number | undefined;
@@ -148,7 +149,14 @@ export class WhatsAppLifecycle {
     await this.#lock.acquire();
     this.#started = true;
     this.#stopping = false;
+    this.#terminalDisconnect = false;
     try {
+      if (this.#options.repository.isRestoredAccountQuarantined()) {
+        throw new AppError(
+          ERROR_CODES.CONFLICT,
+          "Restored account history is quarantined and cannot be linked or connected",
+        );
+      }
       if (link) {
         const existingCreds = this.#options.repository.loadCreds();
         if (existingCreds?.me || existingCreds?.registered) {
@@ -188,7 +196,7 @@ export class WhatsAppLifecycle {
   }
 
   #createSocket(): void {
-    if (this.#stopping) return;
+    if (this.#stopping || this.#terminalDisconnect) return;
     let auth: AuthenticationState;
     try {
       auth = this.#auth ?? this.freshAuthState();
@@ -213,49 +221,94 @@ export class WhatsAppLifecycle {
     // Event buffers can flush after end/logout or after a replacement socket
     // exists. Never let stale events access a closed DB or resurrect auth.
     const active = () => this.#started && !this.#stopping && this.#socket === socket;
+    const record = (value: unknown): value is Record<string, unknown> =>
+      typeof value === "object" && value !== null && !Array.isArray(value);
+    const records = (value: unknown): value is Record<string, unknown>[] =>
+      Array.isArray(value) && value.every(record);
+    const strings = (value: unknown): value is string[] =>
+      Array.isArray(value) && value.every((item) => typeof item === "string");
+    const invalid = (event: string) =>
+      this.#options.logger.warn("invalid event envelope", { event });
     socket.ev.on("connection.update", (value) => {
-      if (active()) this.#onConnectionUpdate(value);
+      if (active()) {
+        if (record(value)) this.#onConnectionUpdate(value);
+        else invalid("connection.update");
+      }
     });
     socket.ev.on("creds.update", () => {
       if (active() && this.#auth) persistAuthCreds(this.#options.repository, this.#auth.creds);
     });
     socket.ev.on("messaging-history.set", (data) => {
-      if (active()) this.#ingestion.history(data);
+      if (active()) {
+        if (record(data)) this.#ingestion.history(data);
+        else invalid("messaging-history.set");
+      }
     });
     socket.ev.on("messaging-history.status", (data) => {
-      if (active()) this.#ingestion.historyStatus(data);
+      if (active()) {
+        if (record(data)) this.#ingestion.historyStatus(data);
+        else invalid("messaging-history.status");
+      }
     });
     socket.ev.on("chats.upsert", (data) => {
-      if (active()) this.#ingestion.chatsUpsert(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.chatsUpsert(data);
+        else invalid("chats.upsert");
+      }
     });
     socket.ev.on("chats.update", (data) => {
-      if (active()) this.#ingestion.chatsUpdate(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.chatsUpdate(data);
+        else invalid("chats.update");
+      }
     });
     socket.ev.on("chats.delete", (data) => {
-      if (active()) this.#ingestion.chatsDelete(data);
+      if (active()) {
+        if (strings(data)) this.#ingestion.chatsDelete(data);
+        else invalid("chats.delete");
+      }
     });
     socket.ev.on("contacts.upsert", (data) => {
-      if (active()) this.#ingestion.contactsUpsert(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.contactsUpsert(data);
+        else invalid("contacts.upsert");
+      }
     });
     socket.ev.on("contacts.update", (data) => {
-      if (active()) this.#ingestion.contactsUpdate(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.contactsUpdate(data);
+        else invalid("contacts.update");
+      }
     });
     socket.ev.on("messages.upsert", (data) => {
-      if (active()) this.#ingestion.messagesUpsert(data);
+      if (active()) {
+        if (record(data)) this.#ingestion.messagesUpsert(data);
+        else invalid("messages.upsert");
+      }
     });
     socket.ev.on("messages.update", (data) => {
-      if (active()) this.#ingestion.messagesUpdate(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.messagesUpdate(data);
+        else invalid("messages.update");
+      }
     });
     socket.ev.on("messages.delete", (data) => {
-      if (active()) this.#ingestion.messagesDelete(data);
+      if (active()) {
+        if (record(data)) this.#ingestion.messagesDelete(data);
+        else invalid("messages.delete");
+      }
     });
     socket.ev.on("message-receipt.update", (data) => {
-      if (active()) this.#ingestion.receipts(data);
+      if (active()) {
+        if (records(data)) this.#ingestion.receipts(data);
+        else invalid("message-receipt.update");
+      }
     });
   }
 
   #onConnectionUpdate(update: Record<string, unknown>): void {
     const state = this.#options.repository;
+    if (this.#terminalDisconnect) return;
     if (typeof update.qr === "string") {
       state.setConnectionState("qr");
       this.#options.onQr?.(update.qr);
@@ -275,6 +328,8 @@ export class WhatsAppLifecycle {
     const code = statusCode(disconnect?.error);
     this.#lastDisconnectCode = code;
     if (code !== undefined && TERMINAL_DISCONNECTS.has(code)) {
+      this.#terminalDisconnect = true;
+      this.#nextReconnectAt = undefined;
       state.setConnectionState("logged_out");
       this.#options.logger.warn("WhatsApp session is no longer valid; explicit relink required", {
         code,
@@ -310,12 +365,13 @@ export class WhatsAppLifecycle {
         delayMs: delay,
       });
       await this.#sleep(delay);
-      if (this.#stopping) break;
+      if (this.#stopping || this.#terminalDisconnect) return;
       if (this.#socket?.connect) {
         try {
           await this.#socket.connect();
         } catch (error) {
           this.#options.logger.warn("reconnect attempt failed", { error });
+          if (this.#stopping || this.#terminalDisconnect) return;
           this.#socket = undefined;
           this.#createSocket();
         }

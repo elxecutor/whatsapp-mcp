@@ -7,7 +7,9 @@ import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
+import { createPrivateSnapshot } from "../storage/backup";
 import { openRepository } from "../storage/runtime";
+import { restoreWithoutCredentials } from "../storage/safe-restore";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
 
@@ -19,6 +21,8 @@ function usage(): never {
   bun run cli -- unlink [--yes]
   bun run cli -- purge [--yes]
   bun run cli -- semantic-cleanup [--yes]
+  bun run cli -- backup <new-backup-directory>
+  bun run cli -- restore-sanitized <snapshot-db> <new-data-directory>
 
 Linking and unlinking affect the authorized WhatsApp account. Link displays a
 pairing QR in this terminal only. Purge permanently deletes local account data.`);
@@ -44,13 +48,40 @@ async function main(): Promise<void> {
   const [, , command, ...args] = process.argv;
   if (
     !command ||
-    !["status", "link", "unlink", "purge", "approve", "semantic-cleanup"].includes(command)
+    ![
+      "status",
+      "link",
+      "unlink",
+      "purge",
+      "approve",
+      "semantic-cleanup",
+      "backup",
+      "restore-sanitized",
+    ].includes(command)
   )
     usage();
+
+  if (command === "restore-sanitized") {
+    if (args.length !== 2 || !args[0] || !args[1]) usage();
+    const result = await restoreWithoutCredentials(args[0], args[1]);
+    console.log(JSON.stringify(result));
+    return;
+  }
 
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, name: "whatsapp-mcp-cli" });
   await ensurePrivateDir(config.dataDir);
+  if (command === "backup") {
+    if (args.length !== 1 || !args[0]) usage();
+    const lock = new ConnectionLock(`${config.dataDir}/connection.lock`, config.accountId);
+    await lock.acquire();
+    try {
+      console.log(JSON.stringify(await createPrivateSnapshot(config.dbPath, args[0])));
+    } finally {
+      await lock.release();
+    }
+    return;
+  }
   const { repository, close } = await openRepository({
     dbPath: config.dbPath,
     accountId: config.accountId,
@@ -116,6 +147,7 @@ async function main(): Promise<void> {
           {
             accountId: config.accountId,
             connectionState: repository.getConnectionState(),
+            restoredAccountQuarantined: repository.isRestoredAccountQuarantined(),
             identity: repository.getIdentity(),
             syncCoverage: repository.listSyncCoverage(),
             credentialsPresent: repository.loadCreds() !== undefined,

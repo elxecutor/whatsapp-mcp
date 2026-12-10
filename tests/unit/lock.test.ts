@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppError } from "../../src/core/errors";
@@ -28,7 +28,7 @@ describe("ConnectionLock", () => {
     await second.release();
   });
 
-  test("removes a stale same-host lock", async () => {
+  test("concurrent starters preserve a stale lock for manual recovery", async () => {
     const path = await lockPath();
     await writeFile(
       path,
@@ -40,9 +40,12 @@ describe("ConnectionLock", () => {
       }),
       { mode: 0o600 },
     );
-    const lock = new ConnectionLock(path, "acct");
-    await lock.acquire();
-    await lock.release();
+    const before = await readFile(path, "utf8");
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => new ConnectionLock(path, "acct").acquire()),
+    );
+    expect(results.every((result) => result.status === "rejected")).toBe(true);
+    expect(await readFile(path, "utf8")).toBe(before);
   });
 
   test("does not remove malformed locks", async () => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isolatedEnv } from "../../scripts/isolated-test-env";
 import { SqliteVectorIndex } from "../../src/modules/search/semantic";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
@@ -17,6 +18,7 @@ async function runCleanup(dataDir: string, approved: boolean) {
   const child = Bun.spawn(
     [
       process.execPath,
+      "--no-env-file",
       "run",
       resolve(root, "src/cli/index.ts"),
       "semantic-cleanup",
@@ -25,9 +27,7 @@ async function runCleanup(dataDir: string, approved: boolean) {
     {
       cwd: root,
       env: {
-        ...process.env,
-        WHATSAPP_MCP_DATA_DIR: dataDir,
-        WHATSAPP_MCP_LOG_LEVEL: "error",
+        ...isolatedEnv(dataDir),
         WHATSAPP_MCP_EMBEDDING_ENDPOINT: "http://127.0.0.1:11434",
         WHATSAPP_MCP_EMBEDDING_MODEL: "current-v2",
         WHATSAPP_MCP_EMBEDDING_BACKEND_ID: "cleanup-fixture",

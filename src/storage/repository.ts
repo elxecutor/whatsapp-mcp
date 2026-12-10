@@ -80,6 +80,14 @@ export class WhatsAppRepository {
     return row?.connection_state ?? "disconnected";
   }
 
+  isRestoredAccountQuarantined(): boolean {
+    return (
+      this.#db
+        .query("SELECT 1 FROM restored_account_quarantine WHERE account_id=?")
+        .get(this.#accountId) !== null
+    );
+  }
+
   setConnectionState(state: ConnectionState, meJid?: string, meLid?: string): void {
     const now = this.#now().toISOString();
     this.#db

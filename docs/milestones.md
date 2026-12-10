@@ -122,7 +122,8 @@ Dependencies: Milestone 0.
   ingestion tables.
 - Baileys `AuthenticationState` adapter using `bun:sqlite` and Baileys
   `BufferJSON` for binary key round-tripping.
-- Exclusive local owner lock (0600 lock file, stale same-host PID detection).
+- Exclusive local owner lock (0600 lock file). As of Milestone 9, stale locks
+  are preserved for manual recovery rather than automatically removed.
 - Injectable Baileys socket adapter and lifecycle state machine; no socket is
   constructed/connected until explicit CLI link or stored credentials.
 - Bounded exponential reconnect (8 attempts default, capped 60 seconds), terminal
@@ -170,8 +171,9 @@ WHATSAPP_MCP_LIVE_TESTS=1 bun run scripts/live-receive-test.ts
 The offline tests verify SQLite migration idempotence, credential and binary
 key persistence, key deletion, message deduplication, UTC timestamp
 normalization, tombstone replay protection, history coverage, QR callback,
-connection identity, transient reconnect, terminal logout behavior, lock
-exclusion and stale-lock recovery.
+connection identity, transient reconnect, terminal logout behavior and lock
+exclusion. Automatic stale-lock recovery was later removed in Milestone 9 due
+to a concurrent-recovery race.
 
 ### Live gate — verified for the implemented scope
 
@@ -1259,9 +1261,158 @@ provide transactional snapshot semantics.
 
 ---
 
-## Milestone 9 — P0 release gate: security, reliability and documentation — **not started**
+## Milestone 9 — P0 release gate: security, reliability and documentation — **in progress**
 
 Dependencies: all prior milestones as applicable.
 
 Gate: full regression, clean install, MCP protocol tests, restart/reconnect,
 migration, backup/restore, failure and security tests; limitations documented.
+
+### Initial plan and evidence
+
+1. Establish a clean-install and offline regression baseline.
+2. Verify recovery, migration, security and failure cases using isolated fixtures.
+3. Document remaining live/unsupported capabilities and require explicit user
+   acceptance of limitations before release.
+
+- On 2026-12-10, a clean `git archive HEAD` into an isolated directory under
+  `/tmp/opencode`, followed by `bun install --frozen-lockfile`, typecheck and MCP
+  smoke, passed. Bun reported two blocked postinstall scripts; the smoke
+  handshake and SQLite FTS5 probe nevertheless passed. This archive covered
+  commit `59a1e6e`, not the subsequently added backup test.
+- A subsequent clean copy of the current tracked and non-ignored untracked
+  worktree under `/tmp/opencode` passed `bun install --frozen-lockfile`,
+  typecheck, lint, full tests (238 passed, 2 skipped), MCP smoke and the runtime
+  probe. Bun again reported two blocked postinstall scripts. The runtime probe
+  confirmed Bun 1.4.5, SQLite/stdio smoke, Web Crypto/WebSocket and required
+  Baileys 7.1.1 exports on Linux x64. This does not cover live WhatsApp operations
+  or the opt-in disk-full test.
+- Current worktree: `bun run typecheck`, `bun run lint`, `bun test` (238 passed,
+  2 skipped, 0 failed; the opt-in disk-full test is one skip), `bun run smoke:mcp`,
+  and `git diff --check` passed.
+- `tests/integration/backup-restore.test.ts` exercises `VACUUM INTO` against an
+  isolated WAL database, restores the snapshot, and verifies SQLite integrity,
+  foreign keys, snapshot boundary and FTS search. This is **not** a complete
+  account backup/restore validation.
+- `bun run cli -- backup <new-directory>` now acquires the account's local
+  owner lock and creates a private SQLite snapshot, refusing an existing
+  destination. `tests/integration/backup-cli.test.ts` verifies active-owner
+  refusal, permissions, no overwrite and a synthetic snapshot-to-quarantined
+  restore. The same fixture starts the MCP stdio server on the archive, reads
+  the restored synthetic message, and verifies media download and message
+  preparation fail without creating an approval or media directory. No real
+  account or WhatsApp network is used. Backups contain live credentials and approvals and exclude media;
+  locks in other data directories do not prevent cloned credentials being used.
+  Crash leftovers can contain sensitive data; secure erasure is not guaranteed.
+- Backup failure coverage now checks missing and corrupt SQLite sources, CLI
+  lock release on failure, source integrity, and SIGKILL before publication.
+  SIGKILL leaves a private `.snapshot-staging.db` containing credentials.
+  The opt-in private-tmpfs test also caused SQLite `SQLITE_FULL` during backup;
+  it left no final snapshot or staging file and did not alter the synthetic
+  source. This does not establish physical-disk exhaustion or power-loss safety.
+- **Release blocker — restore safety:** a second isolated fixture snapshots
+  synthetic credentials and an approved action, consumes the approval in the
+  original database, and demonstrates that the restored copy can consume the
+  same approval again before expiry. It also confirms that two owners sharing
+  a lock path conflict, but a restored copy using a different lock path can
+  acquire its own lock. No WhatsApp network calls or sends occur in this test.
+  The existing lock does not protect separately restored data directories.
+  `restore-sanitized` now creates a new private data directory and database,
+  strips credentials, signal keys and approvals for all accounts, clears account
+  identities, and quarantines restored accounts as offline archives. It refuses existing destinations; tests
+  check isolation, permissions, preserved message data, and CLI invocation.
+  This guards only the sanitized path, not arbitrary raw database restores;
+  staging/snapshots remain sensitive and secure erasure is not guaranteed.
+  Media recovery and real-account recovery remain unverified.
+- **Restored identity quarantine:** sanitized restore clears identity but
+  retains history, so migration 11 records a quarantine for every restored
+  account. Lifecycle startup rejects both link and connection before socket
+  creation or credential generation. An isolated test verifies this for
+  multiple accounts and preserves their history. The tradeoff is that even
+  the original account cannot reconnect its restored history: identity
+  verification and full account recovery remain unimplemented. The test also
+  verifies the SQLite-only restore does not copy the media directory; it does
+  not establish media recovery.
+- Quarantine now also blocks `MediaDownloads` before network or file access;
+  voice-note download shares this path. Fixture tests verify both reject with
+  `UNSUPPORTED`, never invoke the stream backend and create no media directory.
+  Locally configured processing backends and any other paths are not covered by
+  this particular test.
+- Before publication, sanitized restore now checks that every account is
+  disconnected and has no identity, credentials, signal keys or approvals.
+  An isolated fixture with a SQLite trigger that reinserts deleted credentials
+  verifies the command rejects publication and preserves the source. The
+  command still requires a trusted snapshot; this postcondition is not a
+  general sandbox for arbitrary SQLite schemas or triggers.
+- Restore failure tests cover missing and corrupt sources, an output creation
+  race, source integrity, and SIGKILL immediately after the raw staging snapshot.
+  Injected `ENOSPC` errors immediately after snapshot and before publication
+  leave no final database or staging files. An injected staging unlink `EIO`
+  blocks publication, attempts cleanup of the other staging file, and reports
+  the failure; the sensitive raw file remains for the operator to handle.
+  These are simulated errors, not actual SQLite or filesystem disk-full tests.
+  The final database is published by no-overwrite hard link only after
+  sanitization and raw staging removal; the interruption test confirms no
+  final database appears after SIGKILL at the snapshot stage. SIGKILL can leave
+  the private raw staging file, so crash cleanup and safe disposal remain
+  operator responsibilities. A separate opt-in test uses a private Linux
+  user/mount namespace and size-limited tmpfs; this does not fill a shared
+  filesystem. `WHATSAPP_MCP_DISK_FULL_TEST=1 bun test
+  tests/integration/restore-disk-full.test.ts` passed: SQLite returned
+  `SQLITE_FULL` during the initial snapshot on 1 MiB tmpfs and after snapshot
+  creation on 8 MiB tmpfs. Both cases left no published or staging database;
+  the original synthetic database retained its message, 5 MiB fixture and
+  `PRAGMA integrity_check = ok`. The test requires `unshare`, `mount`, and
+  permission to create user/mount namespaces; it is skipped by default.
+  Physical disk exhaustion, power loss, filesystem durability and non-Linux
+  filesystems remain unverified.
+- Existing approval tests cover mismatch, expiry, rejection, replay and
+  concurrent consumption; lifecycle and migration tests provide partial
+  restart/shutdown coverage. `tests/integration/purge-isolation.test.ts` verifies
+  account-scoped removal of synthetic credentials, signal keys, messages,
+  transcripts, approvals, vectors and message/transcript FTS entries while
+  retaining another account's data. This does not remove downloaded files,
+  backups, or guarantee physical erasure.
+- Error-object logging no longer emits exception names or messages from
+  third-party errors; they may contain credentials or message content.
+  `tests/unit/logger.test.ts` covers a synthetic secret in an error name and
+  message, plus thrown strings recorded in nested `error` fields. Structured
+  `AppError` codes and key-redacted details remain available;
+  arbitrary log message strings and innocuously named metadata values must
+  still be handled carefully by callers.
+- **Owner-lock race fixed:** automatic stale-lock deletion allowed concurrent
+  starters to observe the same stale record and potentially unlink a newly
+  acquired lock. Existing locks now fail closed, including stale and malformed
+  records. The lock test races eight starters against a stale fixture and checks
+  that all fail and the file is unchanged. Crash recovery now requires the
+  operator to stop all clients, verify no owner exists, and manually remove the
+  exact lock; PID reuse and cross-host locks remain reasons for caution.
+- Integration subprocesses and the MCP smoke script now discard inherited
+  `WHATSAPP_MCP_*` settings, explicitly use fixture database/media paths,
+  disable live tests, and run Bun with `--no-env-file`. This prevents inherited
+  account/path/backend overrides or project `.env` files from redirecting
+  these fixtures to a real account. A hostile-parent-environment run of six
+  focused test files passed (7 tests, 176 assertions), as did the smoke script.
+  The lifecycle-shutdown fixture uses its own isolated test-directory variable.
+- A stdio MCP regression retrieves an instruction-like incoming message as
+  data, verifies the response's untrusted-content warning, confirms no approval
+  tool is exposed and no approval is created. The fixture has no credentials
+  or network connection. This verifies the server boundary, not whether an
+  arbitrary AI client will obey the warning.
+- Socket lifecycle listeners now validate top-level event envelope shapes and
+  discard malformed envelopes without logging their content. A fake-socket test
+  exercises null envelopes and a mixed-invalid chat batch, then confirms a
+  later valid connection and message are processed. This is not exhaustive
+  nested validation or a guarantee against database failures, and discarded
+  events may contribute to incomplete sync coverage.
+- Terminal disconnects now cancel delayed reconnects, ignore subsequent
+  connection updates from that lifecycle, and prevent socket replacement if
+  an in-flight reconnect later fails. Fake-socket tests reproduce a transient
+  close followed by terminal logout during both backoff and reconnect; no live
+  logout or retry was performed. Cancellation of a connection attempt already
+  executing inside Baileys is not established.
+- A complete release-gate audit of disk errors, timeouts, malformed events,
+  redaction, client-side prompt injection handling, retention and authorized
+  live integration remains outstanding.
+- Release has not been authorized. Live gaps, unsupported capabilities and
+  residual risks must be reviewed with the user before any release.

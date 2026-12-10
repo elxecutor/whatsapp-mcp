@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isolatedEnv } from "../../scripts/isolated-test-env";
 
 const root = resolve(import.meta.dir, "../..");
 const dirs: string[] = [];
@@ -18,6 +19,7 @@ describe("CLI QR safety", () => {
     const child = Bun.spawn(
       [
         process.execPath,
+        "--no-env-file",
         "run",
         resolve(root, "src/cli/index.ts"),
         "link",
@@ -26,11 +28,7 @@ describe("CLI QR safety", () => {
       ],
       {
         cwd: root,
-        env: {
-          ...process.env,
-          WHATSAPP_MCP_DATA_DIR: dataDir,
-          WHATSAPP_MCP_LOG_LEVEL: "error",
-        },
+        env: isolatedEnv(dataDir),
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

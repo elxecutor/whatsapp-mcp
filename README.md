@@ -236,7 +236,62 @@ listed before removing local credentials. Baileys does not await a server
 acknowledgment for logout. If the request fails or confirmation is declined,
 local credentials are retained.
 `purge` permanently removes the account's local database records and always
-requires confirmation (or explicit `--yes`).
+requires confirmation (or explicit `--yes`). It does not remove downloaded
+media files or external backups and does not promise secure erasure of database
+pages, WAL files, filesystem history, or backups.
+
+**Backup limitation:** full account and media recovery is not yet available.
+SQLite uses WAL: copying only the database file while open can omit recent data.
+To create a SQLite snapshot, stop the connection owner and use a new directory:
+
+```sh
+bun run cli -- backup /absolute/path/to/new-backup-dir
+```
+
+The command takes the local owner lock, creates a private `snapshot.db`, and
+refuses an existing destination. The snapshot contains sensitive plaintext,
+including authentication material and approval state; encrypt and protect it.
+It excludes downloaded media. A raw restored snapshot can revive an approval,
+and locks in different data directories cannot prevent duplicate owners.
+Do not use the raw backup to start another connection. A crash can leave a
+private `.snapshot-staging.db` containing credentials in the new backup
+directory; protect and dispose of it like the backup.
+
+For a trusted, consistent SQLite snapshot, the following creates a **new**
+directory with a sanitized copy; it refuses an existing destination:
+
+```sh
+bun run cli -- restore-sanitized /absolute/path/to/snapshot.db /absolute/path/to/new-data-dir
+```
+
+The command strips all accounts' credentials, signal keys and approvals and
+marks them disconnected; it does not connect or send. Restored accounts are
+**quarantined archives**: linking or connecting them is refused, even for the
+same account, because identity matching is not yet verified. Read local history
+by configuring `WHATSAPP_MCP_DATA_DIR` to the new directory. Media and voice-note
+network downloads are also disabled for quarantined accounts. There is no supported
+way to reconnect that retained history; purging it removes the account's history.
+The command does not restore media files. The original snapshot and a temporary
+staging file contain sensitive data; staging is removed on normal completion,
+and its removal is required before the sanitized database is published. A
+cleanup error or crash can leave the private `.restore-staging.db` in the new directory,
+and filesystem recovery may leave traces. The sanitized output is published
+only after completion using a hard link; filesystems without hard-link support
+cannot use this command. Protect and dispose of
+backups using your system's security practices. Never run a raw restored clone
+alongside the original owner.
+
+### Recovering a stale owner lock
+
+Existing `connection.lock` files are never removed automatically. This avoids
+a race where two starters could each remove a lock and connect at the same
+time. After a crash, stop all clients and prevent new starts; inspect the lock
+in the configured data directory and independently verify that no owner process
+is running. Only then remove that exact lock file manually and restart one
+client. A PID alone is not proof: PIDs can be reused and a lock from another
+host cannot be checked locally. If ownership is uncertain, leave the lock in
+place. Locks in separate data directories do not protect against cloned
+credentials.
 
 `list_messages` and `get_message` return locally synced data only. Message JSON
 over 8 KiB is omitted, with an explicit `contentTruncated` flag and warning;
