@@ -28,11 +28,14 @@ test("MCP client receives an in-app approval request for the exact action", asyn
     { capabilities: { elicitation: {} } },
   );
   let prompted = false;
+  let choice: "accept" | "decline" | "cancel" | "unchecked" = "decline";
   client.setRequestHandler(ElicitRequestSchema, async (request) => {
     prompted = true;
     expect(request.params.message).toContain("456@s.whatsapp.net");
     expect(request.params.message).toContain("fixture");
-    return { action: "accept", content: { approve: true } };
+    if (choice === "unchecked") return { action: "accept", content: { approve: false } };
+    if (choice === "accept") return { action: "accept", content: { approve: true } };
+    return { action: choice };
   });
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -43,6 +46,27 @@ test("MCP client receives an in-app approval request for the exact action", asyn
   });
   try {
     await client.connect(transport);
+    for (const [selection, expected] of [
+      ["decline", "rejected"],
+      ["cancel", "cancelled"],
+      ["unchecked", "cancelled"],
+    ] as const) {
+      choice = selection;
+      const request = gate.prepare(action);
+      const response = await client.callTool({
+        name: "execute",
+        arguments: { approvalId: request.id, action },
+      });
+      expect(response.isError).toBeFalsy();
+      const text = (response as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(JSON.parse(text)).toMatchObject({
+        ok: true,
+        data: { status: expected, message: expect.stringContaining("Nothing was sent or changed") },
+      });
+      expect(gate.review(request.id).state).toBe(selection === "decline" ? "rejected" : "pending");
+      expect(() => gate.consume(request.id, action)).toThrow();
+    }
+    choice = "accept";
     const result = await client.callTool({
       name: "execute",
       arguments: { approvalId: prepared.id, action },

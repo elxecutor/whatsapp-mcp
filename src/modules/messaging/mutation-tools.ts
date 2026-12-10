@@ -225,7 +225,7 @@ export function registerMessagingMutations(
     async (args) => {
       try {
         if (server.server.getClientCapabilities()?.elicitation) {
-          await promptApproval(repository, args.approvalId, (message) =>
+          const decision = await promptApproval(repository, args.approvalId, (message) =>
             server.server.elicitInput({
               mode: "form",
               message,
@@ -242,6 +242,15 @@ export function registerMessagingMutations(
               },
             }),
           );
+          if (decision === "rejected" || decision === "cancelled") {
+            return okResult({
+              status: decision,
+              message:
+                decision === "rejected"
+                  ? "You declined the action. Nothing was sent or changed."
+                  : "Approval was cancelled. Nothing was sent or changed.",
+            });
+          }
         }
         if (args.action.action === "mute_chat") {
           if (!chatMutations) throw new Error("Chat mutations unavailable");
