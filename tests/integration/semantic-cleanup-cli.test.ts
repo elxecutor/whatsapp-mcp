@@ -1,0 +1,92 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { SqliteVectorIndex } from "../../src/modules/search/semantic";
+import { WhatsAppRepository } from "../../src/storage/repository";
+
+const root = resolve(import.meta.dir, "../..");
+const dirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function runCleanup(dataDir: string, approved: boolean) {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "run",
+      resolve(root, "src/cli/index.ts"),
+      "semantic-cleanup",
+      ...(approved ? ["--yes"] : []),
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        WHATSAPP_MCP_DATA_DIR: dataDir,
+        WHATSAPP_MCP_LOG_LEVEL: "error",
+        WHATSAPP_MCP_EMBEDDING_ENDPOINT: "http://127.0.0.1:11434",
+        WHATSAPP_MCP_EMBEDDING_MODEL: "current-v2",
+      },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { exitCode, stdout, stderr };
+}
+
+describe("semantic vector cleanup CLI", () => {
+  test("requires explicit confirmation and then removes only old model vectors", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-semantic-cleanup-"));
+    dirs.push(dataDir);
+    const db = new Database(join(dataDir, "whatsapp.db"));
+    const repository = new WhatsAppRepository(db, "default");
+    repository.saveMessage(
+      {
+        key: { remoteJid: "cleanup@s.whatsapp.net", id: "one", fromMe: false },
+        message: { conversation: "local cleanup fixture" },
+      },
+      "event",
+    );
+    const index = new SqliteVectorIndex(db, repository.accountId);
+    const base = {
+      chatId: "cleanup@s.whatsapp.net",
+      messageId: "one",
+      participantId: "",
+      source: "message" as const,
+      textHash: "b".repeat(64),
+      vector: [0.5, 0.5],
+    };
+    index.upsert("old-v1", [base]);
+    index.upsert("current-v2", [base]);
+    db.close();
+
+    const refused = await runCleanup(dataDir, false);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain("Refusing destructive operation");
+
+    const approved = await runCleanup(dataDir, true);
+    expect(approved.exitCode).toBe(0);
+    expect(JSON.parse(approved.stdout.trim())).toEqual({
+      activeModel: "current-v2",
+      deletedVectors: 1,
+    });
+    const verify = new Database(join(dataDir, "whatsapp.db"), { readonly: true });
+    try {
+      expect(verify.query("SELECT model FROM semantic_vectors ORDER BY model").all()).toEqual([
+        { model: "current-v2" },
+      ]);
+    } finally {
+      verify.close();
+    }
+  }, 30_000);
+});

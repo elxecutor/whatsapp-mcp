@@ -60,6 +60,11 @@ local service itself does not forward data externally. Model quality has not
 been evaluated with a real model. See `.env.example` and
 `docs/milestones.md` for scope and limits.
 
+To review and remove vectors for embedding models other than the configured
+active model, run `bun run cli -- semantic-cleanup`. This command obtains the
+account's exclusive local lock and requires interactive confirmation. Use
+`--yes` only when you have reviewed and intentionally accepted the deletion.
+
 Milestone 5 media transfer verification is complete for supported formats;
 document extraction remains offline-tested, while optional `analyze_media` is
 not implemented because no analysis backend/client is configured.

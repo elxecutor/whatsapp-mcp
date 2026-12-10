@@ -316,4 +316,42 @@ describe("local semantic search", () => {
       db.close();
     }
   });
+
+  test("stale model cleanup is account-scoped and preserves the active model", () => {
+    const db = new Database(":memory:");
+    try {
+      const account = new WhatsAppRepository(db, "cleanup-account");
+      const other = new WhatsAppRepository(db, "other-account");
+      const key = (id: string) => ({
+        remoteJid: "cleanup@s.whatsapp.net",
+        id,
+        fromMe: false,
+      });
+      account.saveMessage({ key: key("one"), message: { conversation: "cleanup one" } }, "event");
+      other.saveMessage({ key: key("two"), message: { conversation: "cleanup two" } }, "event");
+      const index = new SqliteVectorIndex(db, account.accountId);
+      const otherIndex = new SqliteVectorIndex(db, other.accountId);
+      const vector = (chatId: string, messageId: string) => ({
+        chatId,
+        messageId,
+        participantId: "",
+        source: "message" as const,
+        textHash: "a".repeat(64),
+        vector: [1, 0],
+      });
+      index.upsert("old-model-v1", [vector("cleanup@s.whatsapp.net", "one")]);
+      index.upsert("active-model-v2", [vector("cleanup@s.whatsapp.net", "one")]);
+      otherIndex.upsert("old-model-v1", [vector("cleanup@s.whatsapp.net", "two")]);
+
+      expect(index.staleModelCounts("active-model-v2")).toEqual([
+        { model: "old-model-v1", vectors: 1 },
+      ]);
+      expect(index.deleteStaleModels("active-model-v2")).toBe(1);
+      expect(index.getTextHashes("active-model-v2").size).toBe(1);
+      expect(index.getTextHashes("old-model-v1").size).toBe(0);
+      expect(otherIndex.getTextHashes("old-model-v1").size).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
 });

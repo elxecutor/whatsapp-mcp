@@ -275,6 +275,27 @@ export class SqliteVectorIndex implements VectorIndex {
     }
     return hits.sort((a, b) => b.score - a.score).slice(0, limit);
   }
+
+  staleModelCounts(activeModel: string): Array<{ model: string; vectors: number }> {
+    if (!activeModel || Buffer.byteLength(activeModel, "utf8") > 128) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active embedding model ID");
+    }
+    return this.db
+      .query(
+        `SELECT model,COUNT(*) AS vectors FROM semantic_vectors
+         WHERE account_id=? AND model<>? GROUP BY model ORDER BY model`,
+      )
+      .all(this.accountId, activeModel) as Array<{ model: string; vectors: number }>;
+  }
+
+  deleteStaleModels(activeModel: string): number {
+    if (!activeModel || Buffer.byteLength(activeModel, "utf8") > 128) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid active embedding model ID");
+    }
+    return this.db
+      .query("DELETE FROM semantic_vectors WHERE account_id=? AND model<>?")
+      .run(this.accountId, activeModel).changes;
+  }
 }
 
 interface CorpusRow {

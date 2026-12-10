@@ -1120,9 +1120,14 @@ capabilities work without an embedding service.
 - Real-model retrieval quality remains unverified and deferred per the user's
   direction; do not install/download a model or send content to a hosted API
   unless the user later requests that evaluation.
-- Add query filters/pagination, backend identity/version provenance and explicit
-  stale-model cleanup. Vectors for older model IDs remain stored but are not
-  mixed into results.
+- Add query filters/pagination and backend identity/version provenance. Stale
+  vectors can now be reviewed and explicitly removed with
+  `bun run cli -- semantic-cleanup`; deletion is account-scoped, preserves the
+  configured active model, acquires the exclusive account lock, and requires an
+  interactive confirmation unless `--yes` is explicitly supplied.
+- Stale-model cleanup tests cover CLI refusal without a TTY/`--yes`, approved
+  deletion, preservation of active-model vectors, and account scoping. Counts
+  are unbounded so the review lists every model rather than silently truncating.
 - Shutdown with a live Baileys network connection still needs coverage when it
   can be done without interrupting an existing owner.
 - Decide/implement private local IPC owner/frontend architecture only if
