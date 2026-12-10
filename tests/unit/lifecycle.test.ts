@@ -113,6 +113,55 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("rejects malformed event envelopes and continues ingesting valid events", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      for (const event of [
+        "connection.update",
+        "messaging-history.set",
+        "messaging-history.status",
+        "chats.upsert",
+        "chats.update",
+        "chats.delete",
+        "contacts.upsert",
+        "contacts.update",
+        "messages.upsert",
+        "messages.update",
+        "messages.delete",
+        "message-receipt.update",
+      ] as EventName[]) {
+        expect(() => socket.emit(event, null)).not.toThrow();
+      }
+      expect(() => socket.emit("chats.upsert", [{ id: "partial@g.us" }, null])).not.toThrow();
+      expect(repo.db.query("SELECT COUNT(*) AS n FROM chats").get()).toEqual({ n: 0 });
+      socket.emit("connection.update", { connection: "open" });
+      socket.emit("messages.upsert", {
+        messages: [
+          {
+            key: { remoteJid: "fixture@s.whatsapp.net", id: "valid", fromMe: false },
+            message: { conversation: "fixture" },
+          },
+        ],
+      });
+      expect(repo.getConnectionState()).toBe("open");
+      expect(repo.db.query("SELECT message_id FROM messages").all()).toEqual([
+        { message_id: "valid" },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
   test("late socket events after unlink and database close are ignored", async () => {
     const { repo, dir, db } = await setup();
     const sockets: FakeSocket[] = [];
@@ -591,6 +640,84 @@ describe("WhatsAppLifecycle", () => {
     expect(sockets).toHaveLength(1);
     await lifecycle.stop();
     expect(repo.getConnectionState()).toBe("logged_out");
+  });
+
+  test("terminal logout cancels an already waiting transient reconnect", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    let resume: (() => void) | undefined;
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+      sleep: () =>
+        new Promise<void>((resolve) => {
+          resume = resolve;
+        }),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { output: { statusCode: 408 } } },
+      });
+      expect(repo.getConnectionState()).toBe("reconnecting");
+      socket.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { output: { statusCode: 401 } } },
+      });
+      expect(repo.getConnectionState()).toBe("logged_out");
+      socket.emit("connection.update", { connection: "open" });
+      expect(repo.getConnectionState()).toBe("logged_out");
+      if (!resume) throw new Error("Expected reconnect delay");
+      resume();
+      await Bun.sleep(0);
+      expect(socket.connectCalls).toBe(0);
+      expect(repo.getConnectionState()).toBe("logged_out");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  test("terminal logout prevents socket replacement when an in-flight reconnect fails", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    let rejectConnect: ((error: Error) => void) | undefined;
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+      sleep: async () => {},
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.connect = () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectConnect = reject;
+        });
+      socket.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { output: { statusCode: 408 } } },
+      });
+      await Bun.sleep(0);
+      if (!rejectConnect) throw new Error("Expected reconnect attempt");
+      socket.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { output: { statusCode: 401 } } },
+      });
+      rejectConnect(new Error("synthetic failure"));
+      await Bun.sleep(0);
+      expect(sockets).toHaveLength(1);
+      expect(repo.getConnectionState()).toBe("logged_out");
+    } finally {
+      await lifecycle.stop();
+    }
   });
 
   test("refuses to overwrite a linked account during link", async () => {

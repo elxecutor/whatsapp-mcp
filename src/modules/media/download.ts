@@ -82,6 +82,12 @@ export class MediaDownloads {
   }
 
   async download(chatId: string, messageId: string, participant = "") {
+    if (this.repo.isRestoredAccountQuarantined()) {
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Media downloads are disabled for quarantined restored accounts",
+      );
+    }
     const metadata = this.reads.get(chatId, messageId, participant).item;
     const kind = metadata.mediaType;
     const declaredMime = metadata.declaredMime;

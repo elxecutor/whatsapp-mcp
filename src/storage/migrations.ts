@@ -620,6 +620,23 @@ export const MIGRATIONS: readonly Migration[] = [
         ON semantic_embedding_models(account_id,backend_id,model);
     `,
   },
+  {
+    version: 11,
+    name: "restored_account_quarantine",
+    sql: `
+      CREATE TABLE restored_account_quarantine (
+        account_id TEXT PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE
+      );
+    `,
+  },
+  {
+    version: 12,
+    name: "restore_expected_identity",
+    sql: `
+      ALTER TABLE restored_account_quarantine ADD COLUMN expected_jid TEXT;
+      ALTER TABLE restored_account_quarantine ADD COLUMN expected_lid TEXT;
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

@@ -236,7 +236,106 @@ listed before removing local credentials. Baileys does not await a server
 acknowledgment for logout. If the request fails or confirmation is declined,
 local credentials are retained.
 `purge` permanently removes the account's local database records and always
-requires confirmation (or explicit `--yes`).
+requires confirmation (or explicit `--yes`). It does not remove downloaded
+media files or external backups and does not promise secure erasure of database
+pages, WAL files, filesystem history, or backups.
+
+**Backup limitation:** full account and media recovery is not yet available.
+SQLite uses WAL: copying only the database file while open can omit recent data.
+To create a SQLite snapshot, stop the connection owner and use a new directory:
+
+```sh
+bun run cli -- backup /absolute/path/to/new-backup-dir
+```
+
+The command takes the local owner lock, creates a private `snapshot.db`, and
+refuses an existing destination. The snapshot contains sensitive plaintext,
+including authentication material and approval state; encrypt and protect it.
+It excludes downloaded media. To separately back up direct files from the
+configured private media directory, then restore them into a **new** directory:
+
+```sh
+bun run cli -- backup-media /absolute/path/to/new-media-backup-dir
+bun run cli -- restore-media /absolute/path/to/media-backup-dir /absolute/path/to/new-media-dir
+```
+
+Stop the connection owner and other media writers first. These commands refuse
+existing destinations, symlinks, subdirectories, hidden files, non-private
+files and files outside 1 byte–10 MiB; they fail rather than silently omit
+unsupported entries. Limits are 5,000 files and 1 GiB total. A manifest records
+SHA-256 digests and restore verifies listed files, but the manifest is not
+authenticated against deliberate modification; files not listed in the
+manifest are not restored. Database and media backups are
+separate snapshots, not atomic together. Restored filenames are preserved, but
+there is no automatic mapping from a message to a previously downloaded file.
+Use the new directory only after the command succeeds; failures or interruptions
+may leave incomplete private directories and files requiring manual review and
+disposal. Media and manifests are sensitive plaintext; protect and encrypt them.
+Configure `WHATSAPP_MCP_MEDIA_DIR` to the restored directory when appropriate.
+
+A raw restored database snapshot can revive an approval,
+and locks in different data directories cannot prevent duplicate owners.
+Do not use the raw backup to start another connection. A crash can leave a
+private `.snapshot-staging.db` containing credentials in the new backup
+directory; protect and dispose of it like the backup.
+
+For a trusted, consistent SQLite snapshot, the following creates a **new**
+directory with a sanitized copy; it refuses an existing destination:
+
+```sh
+bun run cli -- restore-sanitized /absolute/path/to/snapshot.db /absolute/path/to/new-data-dir
+```
+
+The command strips all accounts' credentials, signal keys and approvals and
+marks them disconnected; it does not connect or send. Restored accounts begin
+as **quarantined archives**. Media and voice-note network downloads are disabled
+until recovery. This process preserves the snapshot's phone JID and LID as
+sensitive expected identity data inside the private archive.
+
+An experimental offline recovery path can move credentials from a separately
+linked and stopped probe into the archive:
+
+```sh
+WHATSAPP_MCP_DATA_DIR=/absolute/path/to/new-data-dir \
+  bun run cli -- bind-restored /absolute/path/to/stopped-probe-data-dir
+```
+
+Both directories must be private, use their default `whatsapp.db` paths, and
+have no running owners. The archive, probe account and probe credentials must
+all have matching numeric phone JIDs **and** LIDs after device suffix removal;
+missing or mismatched identities fail closed. No phone/LID mapping is inferred.
+The probe credentials are deleted before archive activation; a crash or write
+failure in between can lose the local session and require another QR link.
+This is not a guarantee against copied databases, backups, or an original owner
+running from another directory: stop all other owners and protect old
+credentials. Existing archives created before expected identities were recorded
+must be restored again from their original snapshot. This recovery path has
+been exercised with an authorized test account and its locally retained message
+records; it does not establish complete WhatsApp sync or a live media restore.
+The identity comparison is not proof
+against compromised snapshots or recycled identifiers. Probe credential removal
+is logical deletion, not guaranteed physical erasure. It does not restore media
+files. The original snapshot and a temporary
+staging file contain sensitive data; staging is removed on normal completion,
+and its removal is required before the sanitized database is published. A
+cleanup error or crash can leave the private `.restore-staging.db` in the new directory,
+and filesystem recovery may leave traces. The sanitized output is published
+only after completion using a hard link; filesystems without hard-link support
+cannot use this command. Protect and dispose of
+backups using your system's security practices. Never run a raw restored clone
+alongside the original owner.
+
+### Recovering a stale owner lock
+
+Existing `connection.lock` files are never removed automatically. This avoids
+a race where two starters could each remove a lock and connect at the same
+time. After a crash, stop all clients and prevent new starts; inspect the lock
+in the configured data directory and independently verify that no owner process
+is running. Only then remove that exact lock file manually and restart one
+client. A PID alone is not proof: PIDs can be reused and a lock from another
+host cannot be checked locally. If ownership is uncertain, leave the lock in
+place. Locks in separate data directories do not protect against cloned
+credentials.
 
 `list_messages` and `get_message` return locally synced data only. Message JSON
 over 8 KiB is omitted, with an explicit `contentTruncated` flag and warning;

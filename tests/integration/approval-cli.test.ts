@@ -2,15 +2,24 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isolatedEnv } from "../../scripts/isolated-test-env";
 
 describe("approval CLI", () => {
   test("refuses non-interactive approval, including --yes", async () => {
     const dir = await mkdtemp(join(tmpdir(), "approval-cli-"));
     try {
       const child = Bun.spawn(
-        [process.execPath, "run", resolve("src/cli/index.ts"), "approve", "fixture", "--yes"],
+        [
+          process.execPath,
+          "--no-env-file",
+          "run",
+          resolve("src/cli/index.ts"),
+          "approve",
+          "fixture",
+          "--yes",
+        ],
         {
-          env: { ...process.env, WHATSAPP_MCP_DATA_DIR: join(dir, "data") },
+          env: isolatedEnv(join(dir, "data")),
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",

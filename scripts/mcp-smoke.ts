@@ -7,21 +7,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { isolatedEnv } from "./isolated-test-env";
 
 const root = resolve(import.meta.dir, "..");
 const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-smoke-"));
-const env: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env)) {
-  if (value !== undefined) {
-    env[key] = value;
-  }
-}
-env.WHATSAPP_MCP_DATA_DIR = dataDir;
-env.WHATSAPP_MCP_LOG_LEVEL = "error";
+const env = isolatedEnv(dataDir);
 
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: ["run", join(root, "src/index.ts")],
+  args: ["--no-env-file", "run", join(root, "src/index.ts")],
   cwd: root,
   env,
   stderr: "pipe",

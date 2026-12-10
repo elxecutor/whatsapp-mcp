@@ -10,17 +10,7 @@ interface LockRecord {
   readonly startedAt: string;
 }
 
-function isPidAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
-  }
-}
-
-/** Exclusive, owner-only process lock with stale local PID recovery. */
+/** Exclusive, owner-only process lock. Existing locks always fail closed. */
 export class ConnectionLock {
   readonly #path: string;
   readonly #accountId: string;
@@ -38,52 +28,33 @@ export class ConnectionLock {
       accountId: this.#accountId,
       startedAt: new Date().toISOString(),
     };
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const handle = await open(
-          this.#path,
-          constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-          0o600,
-        );
-        try {
-          await handle.writeFile(JSON.stringify(record));
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        this.#owned = true;
-        return;
-      } catch (error) {
-        if (!isAlreadyExists(error)) {
-          throw new AppError(ERROR_CODES.UNAVAILABLE, "Unable to acquire connection lock", {
-            details: { path: this.#path },
-            cause: error,
-          });
-        }
-        const stale = await this.staleLock();
-        if (!stale || attempt > 0) {
-          throw new AppError(ERROR_CODES.CONFLICT, "Another WhatsApp connection owner is active", {
-            details: { path: this.#path, staleLockRemoved: stale },
-          });
-        }
-        await unlink(this.#path).catch((unlinkError: unknown) => {
-          throw new AppError(ERROR_CODES.CONFLICT, "Unable to remove stale connection lock", {
-            details: { path: this.#path },
-            cause: unlinkError,
-          });
-        });
-      }
-    }
-  }
-
-  private async staleLock(): Promise<boolean> {
     try {
-      const parsed = JSON.parse(await readFile(this.#path, "utf8")) as Partial<LockRecord>;
-      if (parsed.host !== hostname() || typeof parsed.pid !== "number") return false;
-      return !isPidAlive(parsed.pid);
-    } catch {
-      // An unreadable or malformed lock cannot safely be assumed stale.
-      return false;
+      const handle = await open(
+        this.#path,
+        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+        0o600,
+      );
+      try {
+        await handle.writeFile(JSON.stringify(record));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      this.#owned = true;
+    } catch (error) {
+      if (isAlreadyExists(error)) {
+        throw new AppError(
+          ERROR_CODES.CONFLICT,
+          "Another WhatsApp connection owner is active or its lock needs manual recovery",
+          {
+            details: { path: this.#path },
+          },
+        );
+      }
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Unable to acquire connection lock", {
+        details: { path: this.#path },
+        cause: error,
+      });
     }
   }
 

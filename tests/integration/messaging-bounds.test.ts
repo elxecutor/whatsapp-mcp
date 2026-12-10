@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { isolatedEnv } from "../../scripts/isolated-test-env";
 import { MAX_PAGE_MESSAGE_JSON_BYTES } from "../../src/modules/messaging/reads";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
@@ -71,18 +72,13 @@ describe("bounded messaging over MCP stdio", () => {
     );
     db.close();
 
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env))
-      if (value !== undefined) env[key] = value;
-    env.WHATSAPP_MCP_DATA_DIR = dir;
-    env.WHATSAPP_MCP_DB_PATH = dbPath;
+    const env = isolatedEnv(dir);
     env.WHATSAPP_MCP_ACCOUNT_ID = "fixture";
-    env.WHATSAPP_MCP_LIVE_TESTS = "0";
-    env.WHATSAPP_MCP_LOG_LEVEL = "error";
+    env.WHATSAPP_MCP_DB_PATH = dbPath;
     const root = resolve(import.meta.dir, "../..");
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: ["run", join(root, "src/index.ts")],
+      args: ["--no-env-file", "run", join(root, "src/index.ts")],
       cwd: root,
       env,
       stderr: "pipe",

@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { access, chmod, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { MediaDownloads, type MediaStreamFactory } from "../../src/modules/media/download";
+import { VoiceNotes } from "../../src/modules/voice/voice-notes";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
 const pdf = Buffer.from("%PDF-1.7\nfixture\n%%EOF");
@@ -46,6 +47,44 @@ function fake(bytes: Buffer): MediaStreamFactory {
 }
 
 describe("bounded media downloads", () => {
+  test("quarantined restored accounts cannot start a media network download", async () => {
+    await fixture(async ({ repo, mediaDir }) => {
+      repo.db
+        .query("INSERT INTO restored_account_quarantine(account_id) VALUES (?)")
+        .run(repo.accountId);
+      let calls = 0;
+      const stream: MediaStreamFactory = async () => {
+        calls += 1;
+        return Readable.from([pdf]);
+      };
+      await expect(
+        new MediaDownloads(repo, mediaDir, stream).download(key.remoteJid, key.id),
+      ).rejects.toMatchObject({ code: "UNSUPPORTED" });
+      expect(calls).toBe(0);
+      await expect(access(mediaDir)).rejects.toThrow();
+      repo.saveMessage(
+        {
+          key: { remoteJid: key.remoteJid, id: "voice", fromMe: false },
+          message: {
+            audioMessage: {
+              ptt: true,
+              mimetype: "audio/ogg; codecs=opus",
+              fileLength: 5,
+              fileSha256: Buffer.alloc(32, 2),
+              mediaKey: Buffer.alloc(32, 1),
+              directPath: "/fixture",
+            },
+          },
+        },
+        "event",
+      );
+      await expect(
+        new VoiceNotes(repo, mediaDir, stream).download(key.remoteJid, "voice"),
+      ).rejects.toMatchObject({ code: "UNSUPPORTED" });
+      expect(calls).toBe(0);
+    });
+  });
+
   test("stores verified bytes privately using an opaque name, not sender filename", async () => {
     await fixture(async ({ repo, dir, mediaDir }) => {
       const result = await new MediaDownloads(repo, mediaDir, fake(pdf)).download(
