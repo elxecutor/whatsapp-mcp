@@ -111,7 +111,7 @@ Milestone 1 — authentication, connection and persistence.
 
 ---
 
-## Milestone 1 — P0: authentication, connection and persistence — **in progress**
+## Milestone 1 — P0: authentication, connection and persistence — **verified**
 
 Dependencies: Milestone 0.
 
@@ -132,8 +132,9 @@ Dependencies: Milestone 0.
   account/chat/message/participant; replays do not resurrect tombstones.
 - CLI: `status`, `link`, `unlink`, `purge`; QR is rendered only in the local
   interactive `link` terminal, not MCP stdout/logs. Non-TTY linking is refused
-  so QR data cannot be redirected into logs. Unlink requires confirmed server
-  logout before deleting credentials; offline failure retains credentials.
+  so QR data cannot be redirected into logs. Unlink requests remote removal and
+  requires trusted user confirmation in Linked Devices before deleting credentials;
+  request failure, offline state or unconfirmed removal retains credentials.
 - MCP read-only `connection_status` tool with identity and history coverage;
   MCP starts a connection only when credentials are already present.
 - Tests use an injected fake socket; no network or WhatsApp mutations are used.
@@ -172,7 +173,7 @@ normalization, tombstone replay protection, history coverage, QR callback,
 connection identity, transient reconnect, terminal logout behavior, lock
 exclusion and stale-lock recovery.
 
-### Live gate — partial
+### Live gate — verified for the implemented scope
 
 Using the user-authorized test account on 2026-12-08:
 
@@ -187,8 +188,23 @@ Using the user-authorized test account on 2026-12-08:
   itself is stored locally in the plaintext SQLite database, consistent with
   configured ingestion.
 - The app sent no messages.
-- Live remote unlink/logout has **not** been tested; it is a destructive
-  account-side action and needs separate explicit approval.
+- A user-authorized live unlink sent the logout request and the CLI reported
+  local credential removal. A read-only database check found zero credential
+  and signal-key rows and `logged_out` state. The CLI then exited with a
+  late-event/closed-database exception. The user subsequently confirmed the
+  device no longer appeared in Linked Devices. The user then reported relinking
+  with the fix; local checks observed credentials and keys present, a released
+  connection lock and disconnected state after the CLI ended. A separate MCP
+  process subsequently opened from the stored credentials.
+
+Shutdown remediation: socket events are now ignored after stop/unlink or socket
+replacement, preventing late callbacks from touching a closed database or
+restoring credentials. The pinned Baileys `logout` implementation sends a
+remove-device node but does not await server acknowledgment; future unlink
+therefore requires the user to verify device removal in Linked Devices before
+local auth is deleted. Failure or declined confirmation retains credentials.
+Offline verification: `bun run typecheck`, `bun run lint`, `bun test` (146 passed,
+857 assertions), `bun run smoke:mcp` and `git diff --check` passed.
 
 **Security incident/remediation:** the first pairing attempt used Baileys'
 default logger, which wrote raw protocol diagnostics—including ephemeral
@@ -202,9 +218,12 @@ was consumed during successful pairing. If concerned, remove this companion
 device from WhatsApp's Linked Devices.
 
 Baileys 7.1.1 declares Node >=20, while this project is constrained to Bun.
-Live pairing, event ingestion and restart have now been demonstrated under Bun,
-but unlink remains unverified. The live test proves only the account/session and
-events observed during this run, not complete history or general reliability.
+Live pairing, event ingestion and restart have been demonstrated under Bun.
+User-confirmed remote device removal was observed after a logout request. The
+old CLI crashed during shutdown; after the offline fix, the user reported
+relinking and a separate MCP process opened using the stored credentials.
+The live test proves only the account/session and events observed during this
+run, not complete history or general reliability.
 
 ### Remaining risks / next
 
@@ -212,9 +231,8 @@ events observed during this run, not complete history or general reliability.
   hardening at Milestone 9.
 - Local auth and messages are plaintext inside a permission-restricted data
   directory.
-- `unlink` remains untested online; obtain separate approval before invoking it.
-- Confirm whether to defer online unlink and proceed to Milestone 2, or test
-  unlink first. Do not silently log out the linked test device.
+- The revised interactive unlink confirmation path has offline tests only; do
+  not repeat remote logout without separate approval.
 
 ---
 
@@ -319,8 +337,8 @@ was submitted once; the user confirmed it appeared deleted in the recipient's
 chat. No protocol delivery receipt was independently verified.
 No recipient, message content, or message ID is recorded in this ledger.
 The stated Milestone 2 gate is met for the implemented scope. Other group-message
-variants have not all been separately validated live. Milestone 1 remains in
-progress because remote unlink is unverified. The documented restrictions remain.
+variants have not all been separately validated live. The documented
+restrictions remain.
 
 Group-reply preparation initially rejected an incoming text with accompanying
 sender-key distribution metadata. It now permits that metadata only for group
@@ -422,7 +440,8 @@ No automatic retry was sent. After the linked account was observed as an admin,
 the user separately authorized and CLI-approved a new removal. It was submitted
 once; Baileys returned participant status `200`, and a subsequent partial member
 read no longer included the participant. The user confirmed removal in WhatsApp.
-The timed mute's exact expiry remains unverified.
+The timed mute was user-confirmed muted before the requested end and unmuted
+afterwards, without an MCP unmute request.
 
 `prepare_create_group` binds the linked account, exact subject and participant
 IDs to a single-use approval. The returned group ID does not establish that all
@@ -472,6 +491,14 @@ the expiry time. A separately approved unmute patch was submitted once and
 accepted; the local chat's mute-end field subsequently read null. WhatsApp UI
 confirmation followed: the user reported the chat was no longer muted. The
 timed mute's actual expiry remains unverified because it was unmuted early.
+A later separately approved short timed mute was submitted once and accepted;
+the user later saw the chat unmuted after the requested end time, but did not
+check whether it was muted during that interval. The result is inconclusive:
+automatic expiry was not verified. No unmute was submitted for that request.
+A subsequent separately approved timed mute was submitted once; the user
+confirmed the chat was muted before the end time and unmuted when checked after
+the end time. No MCP unmute was sent between those observations. The exact
+instant of expiration was not measured.
 
 Gate: contact identity resolution and group metadata tests; live read validation
 and approved group mutations in a dedicated test group.
@@ -492,48 +519,743 @@ identity mappings, unverified timed-mute expiry, and unverified client variants.
 
 ---
 
-## Milestone 4 — P1: advanced search (lexical) — **not started**
+## Milestone 4 — P1: advanced search (lexical) — **verified**
 
 Dependencies: Milestones 1–2.
+
+Plan: (1) account-scoped FTS5 indexing and literal message search;
+(2) bounded attachment and conversation search; (3) combined-filter,
+mutation, migration and pagination regression; (4) measured performance.
+
+Migration 3 backfills direct ordinary text and installs SQLite
+triggers so insert, update, tombstone and delete maintain the FTS index in the
+same transaction. Raw protocol fields, view-once or wrapped messages, media,
+JSON over 24,000 bytes and body text over 8,192 bytes are excluded. Index text
+is plaintext local data and increases sensitive storage. `search_messages`
+quotes the entire query as an FTS literal phrase, uses bound SQL parameters,
+ranked stable-ID tie breaks and filter-bound cursors. Filters cover exact
+observed chat/contact IDs, inclusive UTC millisecond range and chat-level
+unread; results include bounded snippets, provenance and sync coverage. Index
+changes can alter ranking between pages. No inference of identity mappings or
+search over unsynced data is claimed.
+
+Offline tests cover migration backfill, transactional rollback, account
+isolation, Unicode, combined filters, date endpoints, operator/injection
+resistance, pagination, edits and tombstones.
+
+Migration 4 adds transactional attachment and conversation FTS indexes.
+Attachment search indexes bounded filenames/captions for direct image, video,
+audio and document messages; it does not download or analyze files, index URLs,
+keys or document contents. Conversation search indexes locally synced chat and
+contact names and IDs as distinct records. Migration 5 rebuilds message and
+attachment indexes while excluding explicitly marked disappearing content; it
+also updates triggers for future writes. View-once and wrapped content remain
+excluded. Missing or unrecognized expiry metadata cannot be inferred. Deleted
+data is removed from logical search results; no secure physical erasure from
+SQLite pages or backups is promised.
+
+Verification: `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
+`bun test` (143 passed, 830 assertions), `bun run smoke:mcp`, and
+`git diff --check` passed. `bun run scripts/search-benchmark.ts` uses synthetic
+in-memory data only: 5,000 message records, 1,000 chat records, 5 warm-ups and
+50 queries at page size 20. On this environment, p50/p95 were 11.442/12.772 ms
+for 500 text matches, 12.456/13.416 ms for 500 attachment matches and
+2.203/2.812 ms for 100 conversation matches. These are not production latency
+guarantees.
+
+Live read-only validation: before migration, a private mode-0600 SQLite backup
+passed `PRAGMA quick_check`. The linked account database migrated to schema 5
+and passed `quick_check`; at that point it contained 29,101 indexed messages,
+6,888 indexed attachments and 3,832 indexed conversation records. The controlled
+test message and test-group conversation were found through MCP; a document
+attachment result matched a subsequent source-message read without exposing a
+media key. Message pagination returned distinct results and an explicitly dated
+test message matched inclusive equal start/end timestamps. All three tools
+reported partial coverage. No message content, contact ID or group ID is
+recorded in this ledger, and no mutation was performed.
+
+After relinking, the MCP process used approximately one CPU core for over ten
+minutes and requests were interrupted. The previous FTS update triggers used
+unindexed account/chat/message predicates; `EXPLAIN QUERY PLAN` showed a virtual
+table scan for each delete. Migration 6 rebuilds message and attachment FTS
+using the source rowid, adds indexed keys for conversation FTS, and skips index
+rewrites when searchable fields are unchanged. `bun run scripts/search-write-benchmark.ts`
+measured 500 synthetic metadata-only updates among 5,000 records at 3,687.075 ms
+before and 30.937 ms after (119.18x in that in-memory fixture; not a production
+guarantee). A private database-copy rehearsal migrated from version 5 to 6 in
+5,210 ms, preserved index counts and passed `quick_check`. The live database
+was backed up again, migrated to version 6 and passed `quick_check`; after
+reconnect the MCP reported `open`, the controlled search found its expected
+message and three status calls took 14, 12 and 11 ms. No contents, identities
+or secrets were logged. Backups remain sensitive plaintext. The final offline
+regression after the fix passed typecheck, lint, `bun test` (147 passed,
+871 assertions), MCP smoke and `git diff --check`.
 
 Gate: deterministic fixtures verify combined filters, Unicode, date boundaries,
 updates/deletes, injection resistance and pagination; latency measured.
+The gate is met for the documented scope; history, media text extraction and
+identity mapping remain partial or unsupported as described above.
 
 ---
 
-## Milestone 5 — P1: media and documents — **not started**
+## Milestone 5 — P1: media and documents — **verified**
 
 Dependencies: Milestones 1–2.
 
-Gate: fixture and authorized live send/download tests, file size limits,
-traversal and MIME mismatch rejection, cleanup and unavailable media handling.
+Plan: implement bounded local metadata reads, safe bounded downloads, approved
+media sends and local document extraction; test each offline before requesting
+separate authorization for live downloads or sends.
+
+`list_media` and `get_media_metadata` expose only locally synced, safely
+indexed media references and bounded sender-declared metadata. They do not
+download content or return media keys, URLs or thumbnail bytes. The metadata
+does not establish content validity or original availability; view-once,
+disappearing, wrapped and oversized data may be excluded. Coverage is partial.
+Offline unit and MCP integration tests exercise pagination, account isolation,
+excluded messages, bounded output, secret withholding and invalid references.
+Live coverage: approved PNG, PDF, MP4, Ogg and JPEG test sends were
+submitted upstream with message IDs. The user confirmed PNG, MP4, PDF, and the
+corrected canonical-MIME Ogg appeared, and has now confirmed the JPEG appeared.
+Earlier Ogg sends using bare
+`audio/ogg` were not visible. Synced records can still report `PENDING` despite
+the user's receipt confirmation. One incoming JPEG, PDF, PNG, MP4, and Ogg were
+downloaded and locally verified. Larger-file transfers remain untested.
+
+`download_media` downloads supported originals to opaque names in a private
+local directory. The 10 MiB and 30-second bounds apply to full downloads;
+size, sender-declared MIME signature and SHA-256 are checked before publishing.
+The pinned Baileys stream verifies the complete encrypted media MAC; failed or
+timed-out attempts remove temporary files. It does not request reuploads or
+retry; expired/unavailable content returns a structured error. Supported
+signatures are JPEG, PNG, MP4, PDF and Ogg. Signature checks are not malware
+scanning, and the sender's digest is not independent proof of trustworthiness.
+Successful plaintext files persist until manually removed; the live test copy
+was removed after local verification.
+Offline regression: `bun run typecheck`, `bun run lint`, `bun test` (158 passed,
+931 assertions), `bun run smoke:mcp` and `git diff --check` passed. Tests cover
+size, digest, MIME signature, failed streams, timeouts, stale source, private
+directory checks, partial-file cleanup and rejection of an untrusted URL by
+the pinned Baileys implementation.
+
+`prepare_send_media` binds recipient, configured-directory file path, basename,
+format, size, SHA-256 and caption through the existing short-lived local CLI
+approval. File confinement rejects traversal and symlinks; execution reopens
+and hashes the file before consuming the approval, then sends the same validated
+bytes once. Size is limited to 10 MiB and content signatures support JPEG, PNG,
+MP4, PDF and Ogg audio. Dispatch failure is ambiguous and cannot be retried
+with the consumed approval. Offline tests cover path confinement, symlinks,
+permissions, oversize/mismatched content, exact action binding, changed files,
+replay prevention and ambiguous dispatch. Approved PNG, PDF, MP4 and Ogg sends
+have been performed. The user confirmed PNG, MP4 and PDF appeared but not Ogg,
+although their synced statuses remain `PENDING`. Following the user's explicit
+retry request, fresh single-use approvals were obtained and PNG/MP4/Ogg were
+each sent once more; records from both rounds remain `PENDING`. Because
+originals could still arrive, duplicates are possible. No further retries were
+made.
+Regression after adding the send tool: `bun run typecheck`, `bun run lint`,
+`bun test` (162 passed, 950 assertions), `bun run smoke:mcp` (handshake
+registered `prepare_send_media` and `execute_approved_action`) and
+`git diff --check` passed.
+
+`extract_document_text` supports local PDFs with `pdfjs-dist@5.4.394` (pinned
+in the manifest and lockfile), UTF-8 TXT, Markdown, CSV, LOG and valid JSON,
+plus DOCX main-document text. It uses no external service and confines access
+to private regular files directly inside the media directory; symlinks and
+files over 10 MiB are rejected. PDF extraction processes at most 40 pages with
+a 15-second parser deadline. DOCX ZIP preflight limits archives to 256 entries,
+20 MiB total declared expansion and a 5 MiB `word/document.xml`; ZIP64,
+encrypted/multidisk archives, DTDs and entity declarations are rejected. DOCX
+headers, footers, comments and embedded objects are not extracted. All output is
+capped at 48 KiB. Malformed or encrypted PDFs, malformed archives/XML, binary
+data, invalid UTF-8 and malformed JSON return structured errors. The output is
+explicitly untrusted and partial; extraction is not a safety scan. Offline
+fixtures verify PDF/text formats, DOCX paragraphs/entities, ZIP entry and
+expansion bounds, DTD rejection, malformed archives, output bounds, path and
+permission rejection and parser timeout behavior.
+Current offline regression: `bun run typecheck`, `bun run lint`, `bun test`
+(175 passed, 1,007 assertions), `bun run smoke:mcp` and `git diff --check`
+pass.
+
+Live media send: a synthetic 384×384 PNG was created locally with private file
+permissions and passed the configured PNG-signature check. The user approved
+the exact recipient, path, size, digest and caption through the local CLI; one
+`send_media` action was executed. The tool returned `submitted` and a message
+ID; delivery/read status remains unknown and no retry occurred. A subsequent
+single download attempt for that exact outgoing message failed safely before
+network access with `UNAVAILABLE` because its locally synced message record had
+no media key or file digest (only URL/direct-path fields). Do not retry this
+message. After the user sent a non-sensitive image into the dedicated test
+group, the locally synced incoming image was downloaded once as a 175,446-byte
+JPEG original. Local verification confirmed the JPEG signature, exact size,
+and private mode `0600`; the downloaded test copy was then removed. No media
+content or identity was retained in this ledger.
+
+Live PDF send: a synthetic one-page 606-byte PDF was created with private mode
+`0600`, SHA-256 `31843e89356554ab1c033a0a7e9fce2c9db03dbd584c84324a9d81c498b5922f`.
+After a separate local CLI approval, the PDF was submitted once to the dedicated
+test group. WhatsApp returned message ID `3EB0C6E14FAE068F04C124`; the locally
+synced record identifies it as an outgoing `application/pdf` document with the
+expected filename, size and caption, but reports `PENDING` and does not prove
+recipient delivery/read; the user subsequently confirmed that the PDF appeared.
+No retry was made.
+
+Live PDF download: after the user said they had sent a PDF, the local test-group
+index showed one incoming document with declared MIME `application/pdf` and
+declared size 1,469,275 bytes. That exact message and participant were selected;
+one original download succeeded. The local file was confirmed inside the
+private media directory, mode `0600`, exactly 1,469,275 bytes, and beginning
+with the PDF signature. Its content was not opened, and the temporary copy was
+removed. No filename, sender identity, hash or document content is retained.
+
+Live incoming PNG/MP4/Ogg verification: the user forwarded samples into the
+test group from the other account. The event index showed one incoming image
+(`image/png`, 4,484 bytes), one video (`video/mp4`, 1,666 bytes), and one audio
+item (`audio/ogg; codecs=opus`, 3,982 bytes). Each exact incoming message was
+downloaded once as an original. Local checks confirmed the PNG signature, MP4
+`ftyp` marker, Ogg `OggS` signature, expected sizes, and mode `0600`. The three
+temporary copies were removed without opening their content or retaining file
+names, sender identity or hashes.
+
+Live PNG/MP4/Ogg sends: the user separately approved each exact action through
+the trusted CLI. Synthetic private test assets (4,484-byte PNG, 1,666-byte MP4,
+3,982-byte Ogg) were each submitted once to the test group. Returned message
+IDs were `3EB0B857E45C237BCF50A7`, `3EB07A8D0B9C7AA1088E7C`, and
+`3EB0361BC6C7BD789F85DC`, respectively. Read-only synced records identify them
+as image, video and audio; each reports `PENDING`, so protocol delivery/read
+is not established despite the user's visual confirmation for PNG and MP4.
+At the user's explicit request, each test was approved again with a
+retry-specific caption and submitted once. Retry IDs were
+`3EB06989D39B04C83BC893`, `3EB00262A45518C8AB1AD0`, and
+`3EB06899DB52E038E23054`, respectively. Read-only records for these retries
+also report `PENDING`. After the Ogg MIME fix, one separately approved Ogg send
+was made; see the verification below. No further retries were made.
+
+The first incoming download attempt revealed that synced Baileys media keys and
+digests may be canonical base64 strings, not byte arrays. The downloader now
+strictly decodes either representation and rejects invalid/noncanonical base64;
+an offline regression test covers this live representation.
+
+Ogg follow-up: both Ogg sends were submitted with bare `audio/ogg`; the user
+reported neither was visible. The pinned Baileys v7.1.1 MIME map specifies
+`audio/ogg; codecs=opus` as its canonical default, but the lifecycle adapter
+overrode that default with the bare type. The adapter now sends the canonical
+MIME, and downloads normalize that exact canonical MIME to the supported Ogg
+signature type. Offline lifecycle/download regression tests pass. This is a
+compatibility discrepancy and plausible cause, not a confirmed explanation.
+After fresh CLI approval, the corrected Ogg test was submitted once; WhatsApp
+returned message ID `3EB03244477BE12390A331`. The locally synced `audioMessage`
+uses `audio/ogg; codecs=opus`, has the expected 3,982-byte length, and remains
+`PENDING`. The user confirmed that this corrected send appeared in the group;
+no retry was made.
+
+Live JPEG send: after separate local CLI approval, a synthetic 343-byte JPEG
+was submitted once to the test group. WhatsApp returned message ID
+`3EB0BE13F7E6DC02D00772`; the locally synced record identifies an outgoing
+`image/jpeg` with the expected length but reports `PENDING`. The user confirmed
+that this JPEG appeared. No retry was made.
+
+### Milestone 5 gate assessment
+
+| Acceptance criterion                                | Evidence/status                                                                                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offline media/document fixtures                     | Pass: full offline suite includes download, send, PDF/text, DOCX and canonical Ogg MIME fixtures. Latest run: 175 tests, 1,007 assertions.           |
+| Size limits                                         | Pass offline: 10 MiB download/send and extraction input bounds, plus output and DOCX ZIP/XML expansion bounds are covered by tests.                  |
+| Traversal and MIME mismatch rejection               | Pass offline: media send confinement/MIME tests and extraction path/permission tests.                                                                |
+| Partial-file cleanup and unavailable media handling | Pass offline: download failure/cleanup and structured unavailable cases are tested.                                                                  |
+| Authorized live download                            | Pass for supported formats: incoming JPEG/PNG/MP4/PDF/Ogg originals downloaded, signature/size/private mode verified, and temporary copies removed.  |
+| Authorized live send                                | Pass for supported formats: user confirmed PNG/MP4/PDF/Ogg/JPEG appeared. JPEG's local record remains `PENDING`, Baileys' initial local status.      |
+| PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction             | Offline-tested only. No live-path document extraction was performed; this is local filesystem processing rather than an upstream WhatsApp operation. |
+| `analyze_media`                                     | Not implemented: no configured analysis backend/client is available.                                                                                 |
+
+**Gate status: verified for the implemented scope.** Offline acceptance
+criteria and live send/download checks for each supported format passed; the
+user confirmed all five supported send formats appeared. `PENDING` remains the
+locally observed initial Baileys status, not a delivery-failure indication.
+Document extraction is offline-tested only because it is local filesystem
+processing, and optional `analyze_media` remains unimplemented without a
+configured backend/client. Larger-file transfers remain untested. Do not retry
+ambiguous sends without explicit user request and fresh trusted approval.
+Current offline regression: `bun run typecheck`, `bun run lint`,
+`bun test` (175 passed, 1,007 assertions), `bun run smoke:mcp` and
+`git diff --check` pass.
 
 ---
 
-## Milestone 6 — P1: voice notes — **not started**
+## Milestone 6 — P1: voice notes — **verified**
 
-Dependencies: Milestones 1–2, 5.
+Dependencies: Milestones 1–2 and 5 (**verified**).
+
+### Plan
+
+1. Implement account-scoped PTT-only listing and safe original download. **Offline
+   and authorized live incoming-note listing/download verified.**
+2. Add bounded FFmpeg conversion and an explicitly local, configurable
+   Whisper-compatible transcription backend; cover fixture, conversion,
+   timeout and missing-backend behavior. **Offline Whisper-client behavior and
+    actual local Hex/Parakeet recognition verified; no Whisper HTTP endpoint
+    configured.**
+3. Store transcript with language/model version and message identity; index it
+   safely and expose transcription with coverage/provenance. **Storage, FTS5
+    indexing and tool path implemented; live transcription and stored transcript
+    retrieval verified.**
+4. Add client/local-backend disclosure for summarize/translate and CLI-approved
+   `prepare_send_audio`. **Client-disclosure tools and approval-bound Ogg/PTT
+   send implemented and offline tested.**
+5. Run authorized live receive/download, transcription where a local backend is
+   configured, and approved voice-note send tests. Never retry ambiguous sends.
+   **Live send approved and submitted; user confirmed receipt of the Brown Fox
+   test audio.**
+
+### Current progress (2026-12-09)
+
+Implemented `list_voice_notes` and `download_voice_note`. Listing filters
+already-indexed messages to exact `audioMessage.ptt === true`, excludes
+ordinary audio, uses account/chat-bound stable pagination, and returns bounded
+metadata only. Download rechecks that exact PTT flag, then delegates to the
+Milestone 5 downloader (10 MiB limit, 30-second timeout, digest/MAC/signature
+checks, private output and partial-file cleanup). Both tools are registered
+with explicit MCP annotations; downloads are marked as local writes and
+WhatsApp-server access.
+
+Offline tests cover PTT-only filtering, account isolation, pagination/cursor
+binding, PTT-only download, and the existing content checks. MCP handshake
+checks the list/download tool annotations. The pinned Baileys 7.1.1 type
+declares `audioMessage.ptt?: boolean`. Environment probe: FFmpeg 9.1 and
+ffprobe are installed; the private Ogg fixture probes as mono Opus, 48 kHz,
+1.0065 seconds. The initial environment probe found no `whisper` or
+`whisper-cli`; the later Hex backend setup and live verification are recorded
+below.
+
+`summarize_voice_note` and `translate_voice_note` return a locally stored
+transcript for the MCP client and explicitly disclose `execution=mcp_client`,
+`modelInvoked=false`; transcript text is marked untrusted. Translation requires
+a bounded target-language value. These tools do not call a model.
+`prepare_send_audio` uses a distinct strict `send_audio` approval payload binding
+recipient, confined private Ogg path/name, MIME, size, SHA-256 and `ptt=true`.
+The existing CLI approval/replay protections are shared, audit action is
+`send_audio`, and the Baileys adapter sets PTT only for this action. Offline
+tests exercise preparation, approval, audit, replay, invalid Ogg rejection and
+adapter payload; MCP stdio integration seeds a local transcript, verifies both
+disclosure responses and inspects the prepared action. It does not execute a
+live send.
+
+The second slice adds `transcribe_voice_note`, a local audio conversion and
+transcription pipeline, and schema migration 7. FFmpeg runs without a shell,
+reads at most 10 MiB on stdin, writes at most 32 MiB of mono 16 kHz WAV, and is
+killed after 30 seconds. The OpenAI-compatible transcription request is made
+only to configured numeric loopback IPv4/IPv6 HTTP endpoints; redirects,
+credentials and query strings are rejected. No endpoint means a structured
+`UNSUPPORTED` response before downloading audio. Requests time out after 60
+seconds, responses are capped at 64 KiB, and no remote fallback or API-key
+mechanism exists. Transcripts store language, model and source message identity
+in SQLite, with FTS5 insert/update/delete triggers; tombstoning the source
+message removes its transcript and index entry. Transcription removes its
+temporary downloaded audio after processing.
+
+Regression tests use a generated PCM fixture for FFmpeg conversion and a
+loopback-shaped fake backend response; they also cover process/request timeouts,
+missing backend, loopback restrictions, transcript FTS replacement and
+tombstone cleanup. `WHATSAPP_MCP_WHISPER_ENDPOINT` is optional and accepts only
+plain HTTP numeric loopback URLs; model defaults to `whisper-1`.
+
+The stdio MCP integration fixture now seeds a PTT message and transcript and
+checks both disclosure tools return the stored untrusted text, requested
+operation, `mcp_client`, and `modelInvoked=false`. It also calls
+`prepare_send_audio` and checks the exact send action is a PTT Ogg request with
+no binary bytes exposed. The approval execution/one-shot PTT dispatch is
+exercised separately by the offline `MediaMutations` approval test and the
+Baileys lifecycle adapter test.
+
+Environment correction after checking the user's Hex install: Hex 3.6.1 has a
+checksum-verified `Parakeet Unified English` 0.6B Q8 GGUF model at
+`~/.local/share/hex/models/parakeet-unified-en-0.6b-Q8_0.gguf`; `hex model
+check` returned `ready` on Intel UHD 620 Vulkan. This is a real local speech
+model, but it is Parakeet (not Whisper) and Hex exposes it through its own CLI,
+not the configured loopback OpenAI-compatible Whisper HTTP endpoint. Added an
+explicit opt-in `WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` adapter that uses FFmpeg
+and Hex's local `model transcribe` command with a private temporary WAV, bounded
+output and timeout, and cleanup. Streaming WAV headers from FFmpeg's stdout are
+finalized before Hex reads them (Hex rejects the unknown-size `0xffffffff` data
+length). The Whisper endpoint takes precedence when both backends are
+configured. A local Piper voice generated the known phrase “The quick brown fox
+jumps over the lazy dog. Today is a clear and sunny morning” into a small Ogg
+fixture. Hex's actual selected Parakeet model recognized that spoken phrase via
+the `HexCliTranscriber` adapter; this is the first verified real-model speech
+transcription, not a fake response. There is still no `whisper`,
+`whisper-cli`, Python `whisper`/`faster_whisper`/`whisperx` runtime or cached
+Hugging Face Whisper model.
+
+At the time of the initial probe the WhatsApp MCP connection was `error`
+(disconnect code 408). After the user asked to restore it, the configured MCP
+server was disconnected/reconnected; read-only status now reports `open` with
+stored credentials. `list_voice_notes` for the existing test group returns no
+locally indexed PTT items in its first probe (`partial: true`). After the user
+confirmed a voice note was sent, a fresh account-wide list showed a new incoming
+PTT note in the test group (2026-12-09 19:26 UTC, declared 7,947 bytes). The
+live `download_voice_note` tool downloaded it successfully as an Ogg file. The
+downloaded bytes were passed to the actual local `HexCliTranscriber` with Hex's
+verified Parakeet model, which recognized “Afar, what do you do for a living?”
+The temporary downloaded `.bin` was removed in a `finally` cleanup. After this
+direct check, project `opencode.json` was explicitly configured with
+`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` and the MCP server reconnected. The actual
+`transcribe_voice_note` MCP tool then succeeded on that same live note, returned
+backend `hex-cli-local` and model `Parakeet Unified English`, and reported the
+temporary download removed. `summarize_voice_note` subsequently returned the
+matching transcript from storage (`modelInvoked=false`), verifying live
+transcript persistence and disclosure. Live receive/list, media download, real
+local recognition, MCP execution and stored-transcript retrieval have all
+passed.
+
+The live-send action was approved through the trusted CLI
+(`action_approval_audit`: `prepared`, `approved`, `consumed`, `submitted`) and
+executed once. `execute_approved_action` returned `status=submitted` and message
+ID `3EB0AC982D6789FB35B3C5`; the sent source fixture was removed afterwards.
+`list_voice_notes` now shows that exact message in the test group as `fromMe=true`,
+`ptt=true` (19,466 bytes, 2026-12-09 19:35:51 UTC). `get_message` confirms the
+outgoing Ogg/PTT metadata and status `PENDING`. The user subsequently confirmed
+receipt of the test audio containing the Brown Fox phrase. Thus the authorized
+live PTT round trip is user-confirmed, although no protocol-level delivery ACK
+was observed in the local database.
+
+`WHATSAPP_MCP_HEX_CLI_TRANSCRIBE=1` is opt-in and calls only the local Hex CLI;
+result provenance is labelled `hex-cli-local`. It does not expose a network
+listener. The project MCP configuration opts in locally. Repeat the known
+spoken-fixture test with
+`WHATSAPP_MCP_TEST_HEX=1 bun test tests/unit/hex-cli-transcriber.test.ts`.
+Whisper-HTTP remains a separate backend and is not configured.
+
+Regression evidence: `WHATSAPP_MCP_TEST_HEX=1 bun test
+tests/unit/hex-cli-transcriber.test.ts` (3 passed, including recognition of the
+known spoken phrase by the installed model); `bun run typecheck`, `bun run
+lint`, `bun test` (190 passed, 1 skipped opt-in real-model test, 1,077
+assertions across 42 files), `bun run smoke:mcp` (handshake lists all five
+voice-note operations; SQLite FTS5 available), and `git diff --check` pass.
 
 Gate: known audio fixture transcription, conversion, timeout and missing-backend
-tests; approved live audio/voice-note round trip where supported.
+tests; approved live audio/voice-note round trip where supported. **Verified**
+with the local Hex/Parakeet backend and user-confirmed receipt. The separate
+Whisper-compatible HTTP backend remains unconfigured; Parakeet is not Whisper,
+and protocol-level delivery acknowledgment was not observed.
 
 ---
 
-## Milestone 7 — P1: status management — **not started**
+## Milestone 7 — P1: status management — **verified (2026-12-09; known limitation)**
 
 Dependencies: Milestones 1–2.
 
-Gate: verify pinned Baileys capabilities; authorized test-account status
-publish/retrieve/delete/reply and viewer access individually where supported.
+### Initial plan
+
+1. Add cached-only `list_statuses` and `get_status` with explicit partial
+   coverage, exact author/message IDs, and expiry filtering.
+2. Add `prepare_publish_status` for supported text/image/video with explicit
+   recipient audience JIDs and the trusted single-use approval gate.
+3. Determine reply/delete support from the pinned API and authorized live
+   evidence; return structured `UNSUPPORTED` rather than infer semantics.
+4. Do not expose `list_status_viewers` unless an upstream viewer API is verified.
+5. Test offline, then run only individually approved live operations in a
+   dedicated test account/audience.
+
+### Initial implementation and upstream evidence (2026-12-09)
+
+Pinned dependency is Baileys 7.1.1 (`package.json`/`bun.lock`). In its installed
+upstream package, `messages-recv.js` routes incoming `CB:status` stanzas through
+the ordinary message handler as `status@broadcast`; `Defaults/index.js`
+defines `STATUS_EXPIRY_SECONDS = 24 * 60 * 60`. `messages-send.js` recognizes
+`status@broadcast` and adds explicitly supplied `statusJidList` recipients to
+the encryption participant list. The exported `MiscMessageGenerationOptions`
+type declares `statusJidList?: string[]`. This supports cached reads and an
+explicit-audience publish path; it does not provide a full story-feed fetch.
+The `fetchStatus` method in `Socket/chats.js` is a USync status protocol and is
+not a story-viewer API. No status-reply helper, status-specific delete contract,
+or viewer list API was found in the pinned package, so those remain unsupported
+until independent evidence exists.
+
+Implemented and tested the cached-only list/get operations. They read only
+`status@broadcast` rows already ingested through message events, enforce the
+24-hour expiry, omit tombstones and implausibly future-dated items, use stable
+existing message cursors, bound text previews, return only exact cached author
+IDs, and disclose unknown audience/partial coverage. Added structured
+`UNSUPPORTED` responses for reply, delete and viewer operations. The
+`prepare_publish_status` path now supports text, JPEG/PNG images, and MP4 video;
+it binds the literal `status@broadcast` target, exact content/file digest and
+1–100 unique direct audience JIDs. Media must be a private direct child of the
+configured media directory and pass the existing signature/size checks; its
+SHA-256, MIME, size and filename are rechecked after approval. The lifecycle
+adapter passes only that explicit list through Baileys `statusJidList`; it never
+uses an implicit/default audience. The existing one-shot CLI approval gate
+consumes and audits `publish_status`, handles ambiguous outcomes without retry,
+and returns delivery as unknown. No status is fetched or marked viewed by
+reads. One live text status was prepared for the exact user-supplied number,
+resolved to one locally observed JID, and approved through the interactive
+CLI. The approved action was executed once and returned `submitted` with
+message ID `3EB099BEC5D5545E3C7EDF`; a subsequent local status-cache read
+contained that same ID. The user confirmed the recipient account displayed
+“Yooo” as a status from the test account, but reported that it does not appear
+in the sender account’s own “My Status” view. Recipient visibility is therefore
+verified by user report; sender-side feed synchronization remains unresolved.
+Important verification limitation:
+pinned `messages-send.js` calls `emitOwnMessage(fullMsg)` after
+`relayMessageInternal` returns (`sendMessage` lines 1510–1520); with
+`emitOwnEvents`, this feeds `upsertMessage` into the local event/cache
+(`emitOwnMessage` lines 1240–1255). Therefore seeing the outgoing status in our
+cache is not independent evidence of server delivery; the recipient's
+user-confirmed view is the live delivery evidence for this test.
+
+Media assessment (static only): Baileys 7.1.1's `AnyMediaMessageContent`
+includes image/video uploads, and its common relay derives media type before
+entering the shared group/status branch, where explicit `statusJidList` is
+resolved (see [docs/status-sender-visibility.md](status-sender-visibility.md)).
+This is evidence that image/video can use the same API path, not evidence of
+live server acceptance or recipient rendering. At that point only text had
+been live-tested; the live media tests followed below. The local JPEG/PNG/MP4
+and 10 MiB checks do not verify video codec or duration.
+
+After fresh, separate interactive CLI approvals, one JPEG status (343 bytes)
+and one H.264 MP4 status (1 s, 1,666 bytes) were each submitted once to the
+same explicitly selected audience JID. The server returned `submitted` for
+the image (`3EB0FF63BDB677699CBBCB`) and video (`3EB0B5516CFFBFBCF30A88`).
+The user subsequently confirmed seeing three statuses (the two media statuses
+and “Yooo”) from the test account on the recipient account. Recipient
+visibility is user-confirmed for the tested text/image/video types; sender-side
+“My Status” visibility remains unresolved. Do not treat `submitted` or the
+local optimistic status cache as delivery proof.
+
+Verification: `tests/unit/status-reads.test.ts` covers cache filtering,
+pagination, author binding, expiry and text/image/video metadata.
+`tests/unit/status-mutations.test.ts` covers exact explicit audience binding,
+approval/audit/replay, invalid audiences and ambiguous no-retry behavior; the
+file test covers post-approval digest revalidation, and the lifecycle test
+confirms Baileys receives `status@broadcast`, image/video content and the exact
+`statusJidList`. The MCP handshake checks status tool behavior and confirms
+status-viewer access returns `UNSUPPORTED`. Full regression after this slice:
+199 passed, 1 opt-in test skipped (1,116 assertions across 44 files);
+typecheck, lint, MCP smoke and `git diff --check` pass. A live cached list
+returned ten statuses and a live exact-ID retrieval succeeded without
+downloading media or returning status text in the verification evidence. The
+live publication outcome is submitted, locally observed, and recipient
+visibility confirmed by the user. The sender-side “My Status” discrepancy
+remains unresolved. Reply/delete/viewer tests are not applicable without further
+upstream evidence.
+
+Known limitation: the sender's own “My Status” view did not show the text
+status, although the explicitly approved recipient saw the text, image, and
+video statuses from the test account. The pinned API does not document a
+sender-feed synchronization guarantee, and no supported remedy was found.
+Do not alter audience semantics or republish to troubleshoot without fresh
+approval. Reply, delete and viewer operations remain explicitly unsupported.
+
+Milestone 7 acceptance is verified for implemented/supported operations:
+cached list/get behavior has offline and live-cache evidence; text, image, and
+video status publication each passed separately approved recipient-visible
+tests; unsupported reply/delete/viewer operations return `UNSUPPORTED`. The
+sender-side UI discrepancy and partial status-history coverage remain documented
+limitations, not claims of verified behavior.
 
 ---
 
-## Milestone 8 — P2: semantic search and multi-client local operation — **not started**
+## Milestone 8 — P2: semantic search and multi-client local operation — **verified (single-client scope; limitations below)**
 
 Dependencies: Milestones 1–9 (lexical search, storage).
 
-Gate: semantic retrieval evaluation, disabled-backend behavior, concurrent client
-isolation/locking and clean shutdown tested.
+### Initial slice
+
+- Added a `semantic_search` MCP tool with input validation and an optional
+  OpenAI-compatible `/v1/embeddings` HTTP adapter. The endpoint must be numeric
+  loopback HTTP (`127.0.0.1` or `::1`), rejects redirects, uses a 15-second
+  timeout and enforces the 20 MiB response bound while streaming, and sends eligible message/transcript text
+  only to that explicitly configured local service. With no endpoint configured, the tool
+  returns structured `UNSUPPORTED` and points to `search_messages`.
+- Added migrations 8–10 and a replaceable `VectorIndex` interface with a SQLite
+  implementation keyed by account, message/participant, source, and a
+  provenance-derived model key. Migrations preserve old vectors and separate
+  message and transcript sources. Searches lazily index up to 5,000 eligible
+  local ordinary-text and
+  stored voice-transcript rows in batches of 32; text hashes refresh vectors
+  after edits, transcript deletion and message tombstones remove vectors, and
+  results are cosine-ranked and bounded. `search_messages` remains available
+  with semantic search disabled.
+- MCP integration test invokes the tool and checks the disabled-backend
+  response. An idle server process was also SIGTERM-tested; it exited 0 and
+  SQLite reopened with `PRAGMA integrity_check = ok`. A subprocess integration
+  fixture starts `WhatsAppLifecycle` from stored credentials with a fake socket
+  (no WhatsApp network access), confirms its connection lock is held, sends
+  SIGTERM, and verifies exit 0, lock removal, disconnected state, and SQLite
+  integrity. This verifies shutdown of an active lifecycle owner, not a live
+  Baileys network connection.
+- Unit tests cover embedding response validation, loopback-only configuration,
+  ranking, ordinary-text and transcript refresh/deletion, deterministic labeled
+  retrieval, and the 5,000-record cap/partial-coverage boundary. The larger
+  fixture verified batch maximum 32 and exactly 5,000 local records embedded.
+- Embedding fetches now receive the MCP request cancellation signal and a
+  15-second timeout. Cancellation and timeout map to distinct `CANCELLED` and
+  `TIMEOUT` errors; offline tests use a short injected timeout and verify that
+  a pre-cancelled search performs no embedding or index writes.
+- Streaming response bound is tested with a body over 20 MiB and confirms
+  reader cancellation as soon as the limit is exceeded. A stalled response-body
+  read also times out (not only a stalled initial fetch).
+- On 2026-12-10, after the user confirmed the connected account was a test
+  account and explicitly approved interruption, a live owner running
+  `bun run src/index.ts` received SIGTERM. Beforehand the account state was
+  `open` with credentials present; afterward the owner PID was absent, the
+  connection lock was absent, the stored state was `disconnected`, and
+  `PRAGMA integrity_check` returned `ok`. The process was not a child of the
+  test harness, so its exit code and remote socket closure were not observed.
+  A subsequent controlled child-process run opened the same test account and
+  exited 0 after SIGTERM; its lock was removed, state was `disconnected`, and
+  SQLite integrity was `ok`. Remote socket closure was not independently
+  observed. No messages or statuses were sent.
+- Full suite after filters, pagination, provenance, migration rollback coverage,
+  streaming bounds, canonical provenance-key validation, corrupted-vector
+  tolerance, SQL-bounded retrieval and cursor change detection: 223 passed,
+  1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+  `git diff --check` passed.
+- The repository's exclusive local lock continues to enforce a single owner;
+  this is not concurrent MCP-client support. There is no private local IPC,
+  owner service, or frontend protocol. Documented single-client mode remains
+  the current limitation. Existing `tests/unit/lock.test.ts` verifies that a
+  second lock owner conflicts while the first holds the lock, release permits
+  acquisition, and malformed locks are not removed; concurrent MCP frontend
+  isolation remains unimplemented.
+- Added unit tests for embedding response ordering/malformed data, private
+  loopback-only configuration, ranking, edit refresh and tombstone removal.
+  A three-query labeled fixture test records recall@1 of 1.0 against a
+  deterministic fake backend; it tests ranking/index mechanics, **not** the
+  quality of any real embedding model.
+
+### Scope decision
+
+On 2026-12-09 the user said a real embedding model was not needed. On 2026-12-10
+the user requested a real model instead, authorizing evaluation. The optional
+configured HTTP backend remains disabled unless explicitly configured; lexical
+search and other MCP capabilities work without it.
+
+### Real-model evaluation
+
+- On 2026-12-10, `Xenova/all-MiniLM-L6-v2` (quantized q8 ONNX) ran locally
+  through `@huggingface/transformers` 4.3.2, installed with its model cache under
+  `/tmp/opencode/whatsapp-embedding-eval`. No WhatsApp account data was used:
+  the evaluation used an in-memory SQLite repository with three synthetic
+  messages and the same three labeled queries as the fake-backend fixture.
+- Command: `bun run evaluate.ts` from that temporary directory. Output:
+  automobile → car; fruit → fruit; locomotive → rail; **recall@1 = 3/3 (1.0)**.
+  This tiny set demonstrates the integration and is not a meaningful general
+  quality benchmark. A second run used the production `LocalHttpEmbeddingBackend`
+  against a temporary OpenAI-compatible HTTP shim bound to numeric loopback;
+  the shim ran the same model locally and produced the same 3/3 result. This
+  exercises the HTTP adapter, not a third-party embedding server. Performance on
+  real WhatsApp data was not tested. The temporary script and cache may be
+  removed by the operating system.
+
+### Acceptance status
+
+The original Milestone 8 gate in `AGENTS.md` is reconciled as follows:
+
+| Criterion                                                                              | Status and evidence                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Optional semantic search, replaceable index, lexical fallback, provenance and coverage | Implemented; production HTTP adapter tested with a real model behind a temporary loopback shim. Disabled semantic backend returns `UNSUPPORTED` in `tests/integration/mcp-handshake.test.ts`.                      |
+| Labeled retrieval evaluation                                                           | Real local q8 model with three synthetic labeled queries: recall@1 3/3 (1.0), including through the loopback adapter. The set is too small for broad quality claims.                                               |
+| Concurrent isolation/locking                                                           | Exclusive-owner alternative selected and documented, not multi-client isolation. `tests/unit/lock.test.ts` checks lock conflict and release; simultaneous frontend operation is unsupported.                       |
+| Clean shutdown                                                                         | Fake-socket subprocess and authorized live Baileys owner SIGTERM checks passed, including child exit 0, lock removal, disconnected state and SQLite integrity. Remote socket close was not independently observed. |
+| Client setup and verification                                                          | OpenCode was independently verified as documented in `docs/clients.md`. Claude Desktop and Codex examples are unverified; neither executable was available on PATH during this review.                             |
+
+**Remaining actionable work:** independently verify any additional client before
+advertising it as supported. A Codex-specific example was added using the
+[official Codex MCP documentation](https://developers.openai.com/codex/extend/mcp),
+but has not been exercised in Codex.
+Private IPC and concurrent frontend isolation are out of the selected
+single-owner scope unless concurrent clients are requested.
+
+The milestone gate is **verified for the selected single-owner scope**.
+OpenCode is the only independently verified advertised client; the Codex and
+Claude configuration examples remain explicitly unverified. This does not
+establish compatibility with any particular third-party embedding server.
+
+**Verified offline / with fixtures**
+
+- Semantic filters for exact chat JID, participant JID, source
+  (`message`/`transcript`), and inclusive UTC millisecond timestamp bounds.
+  Filters apply before the 5,000-record cap. Tests cover source/chat/participant
+  and time filtering, account isolation, and invalid filters.
+- Stable pagination uses a score/key cursor bound to query, provenance/model,
+  and filters; tie ordering uses locale-independent code-point comparisons.
+  Next-page traversal and cursor mismatch are tested, including an offline
+  fixture covering punctuation, ASCII case, and non-ASCII IDs.
+- Ranking is restricted to the selected 5,000-row filtered corpus before page
+  limits and cursors are applied. A regression fixture pre-indexes a
+  higher-scoring 5,001st row and checks that the first two pages contain the
+  eligible rows instead.
+- The SQLite vector query restricts eligible composite keys in SQL and
+  iterates the resulting rows instead of materializing all vector payloads.
+  For semantic search this bounds vector rows returned to the selected
+  5,000-record corpus; SQLite may still examine other rows internally.
+  Text-hash lookup uses the same eligible keys and account/model constraints;
+  tests cover cross-account isolation, empty key sets, and the 5,000-row
+  boundary. The corpus cap is a row count, not a strict byte-level memory cap.
+  The boundary fixture also checks a message and transcript sharing the
+  5,000th message ID: the message is eligible and the transcript is excluded;
+  vector and hash lookups distinguish both sources and a second account.
+  Concurrent-change combinations are not covered.
+- Cursors bind to the account and a hash of the bounded corpus, including
+  identifiers, source, timestamp and text. A subsequent page rejects the cursor
+  if that selected corpus changes; an edit-between-pages fixture verifies this.
+  This is change detection, not a database snapshot: transient changes that are
+  undone between calls and changes during an in-flight request are not detected.
+  Backend behavior must also remain stable for consistent scores.
+- Backend provenance uses explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
+  `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
+  identity and `unspecified` version. SQLite stores an account-scoped
+  provenance registry; vector keys hash backend ID, version, and model so a
+  backend/version change cannot silently reuse vectors. Hash input is
+  canonically ordered and labels are length-validated, so caller object field
+  ordering cannot create duplicate vector namespaces. Search results return
+  those labels, cursors bind to the provenance key, and stale cleanup reports
+  the labels. They are configured operator assertions, not detected server
+  metadata. Migration 10 preserves pre-registry vectors as `legacy`/`unknown`.
+- Tests verify version changes create distinct vector sets and report
+  provenance, canonical/validated key generation, migration of legacy vectors,
+  and cleanup by active model key.
+- Vector-index corruption tolerance is tested by injecting malformed JSON,
+  non-finite values, zero-norm data, and a dimensions mismatch into persisted
+  rows; retrieval skips the invalid rows and returns the valid hit.
+- Migration 10 reliability test forces a schema conflict, verifies the
+  transaction leaves the database at schema version 9 with no partial index,
+  then removes the conflict and successfully retries the migration.
+- Stale vectors can be reviewed and explicitly removed with
+  `bun run cli -- semantic-cleanup`; deletion is account-scoped, preserves the
+  configured active model, acquires the exclusive account lock, and requires an
+  interactive confirmation unless `--yes` is explicitly supplied.
+- Stale-model cleanup tests cover CLI refusal without a TTY/`--yes`, approved
+  deletion, preservation of active-model vectors, and account scoping. Counts
+  are unbounded so the review lists every model rather than silently truncating.
+- **Exclusive single-client lock:** `tests/unit/lock.test.ts` proves a second
+  owner is rejected while the first holds the lock, release permits a new
+  owner, and malformed locks are preserved. The command
+  `bun test tests/unit/lock.test.ts tests/integration/lifecycle-shutdown.test.ts`
+  passed (4 tests, 6 assertions).
+- **Clean shutdown with lifecycle owner (fake socket):** subprocess test proves
+  SIGTERM exits 0, marks disconnected, releases the lock, and leaves SQLite
+  integrity `ok`. This verifies the local shutdown sequence, not Baileys
+  network close behavior.
+- **Live Baileys owner shutdown:** user-approved SIGTERM on the connected test
+  account yielded owner termination, lock removal, disconnected stored state,
+  and SQLite integrity `ok`. A controlled child process separately verified
+  exit code 0 on the same open test account. Remote close is unverified.
+
+**Deferred / not verified**
+
+- Real-model retrieval was evaluated on three synthetic queries in-process and
+  through a temporary local HTTP shim. Real-world quality and compatibility
+  with individual third-party embedding servers remain unverified. No hosted
+  API or private WhatsApp content was used.
+- Concurrent MCP clients remain unsupported. No IPC owner/frontend exists;
+  the verified operating mode is one MCP connection owner/client at a time.
+
+The real-model labeled fixture evaluation and local HTTP adapter have recorded
+results; additional clients and third-party backend servers remain unverified. Live shutdown
+was checked as described above; remote close was not independently observed.
+Concurrent clients remain unsupported; single-client operation is the documented
+mode. Pagination detects bounded-corpus changes between calls but does not
+provide transactional snapshot semantics.
 
 ---
 

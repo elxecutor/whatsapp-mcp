@@ -33,6 +33,18 @@ describe("bounded messaging over MCP stdio", () => {
     repo.saveContact({ id: "contact@lid", name: "Contact fixture" });
     repo.saveChat({ id: "123@g.us", name: "Group fixture" });
     repo.saveChat({ id: "own@s.whatsapp.net", name: "Archive fixture" });
+    repo.saveMessage(
+      {
+        key: { remoteJid: "own@s.whatsapp.net", id: "attachment", fromMe: true },
+        message: {
+          documentMessage: {
+            fileName: "integration-report.pdf",
+            mediaKey: Buffer.from("integration-secret"),
+          },
+        },
+      },
+      "event",
+    );
     const secret = Buffer.from("integration-private-protocol-secret");
     for (let i = 0; i < 12; i++) {
       repo.saveMessage(
@@ -225,6 +237,50 @@ describe("bounded messaging over MCP stdio", () => {
       expect(preparedRaw).not.toContain("messageSecret");
       expect(preparedRaw).toContain("quotedHash");
       expect(preparedRaw).toContain("quoted fixture");
+      const search = await client.callTool({
+        name: "search_messages",
+        arguments: { query: "quoted fixture", chatId: "chat@s.whatsapp.net" },
+      });
+      expect(search.isError).toBeFalsy();
+      const searchRaw = (search as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(searchRaw).toContain("quoted fixture");
+      expect(searchRaw).not.toContain(secret.toString("base64"));
+      expect(searchRaw).toContain('"partial":true');
+      const attachmentSearch = await client.callTool({
+        name: "search_attachments",
+        arguments: { query: "integration", mediaType: "document" },
+      });
+      expect(attachmentSearch.isError).toBeFalsy();
+      const attachmentRaw =
+        (attachmentSearch as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(attachmentRaw).toContain("integration");
+      expect(attachmentRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
+      const mediaList = await client.callTool({
+        name: "list_media",
+        arguments: { chatId: "own@s.whatsapp.net", mediaType: "document" },
+      });
+      expect(mediaList.isError).toBeFalsy();
+      const mediaListRaw =
+        (mediaList as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(mediaListRaw).toContain("attachment");
+      expect(mediaListRaw).not.toContain("integration-report.pdf");
+      const mediaMetadata = await client.callTool({
+        name: "get_media_metadata",
+        arguments: { chatId: "own@s.whatsapp.net", messageId: "attachment" },
+      });
+      expect(mediaMetadata.isError).toBeFalsy();
+      const mediaRaw =
+        (mediaMetadata as { content: Array<{ text: string }> }).content[0]?.text ?? "";
+      expect(mediaRaw).toContain("integration-report.pdf");
+      expect(mediaRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
+      const conversationSearch = await client.callTool({
+        name: "search_conversations",
+        arguments: { query: "Group fixture", source: "chat" },
+      });
+      expect(conversationSearch.isError).toBeFalsy();
+      expect(
+        (conversationSearch as { content: Array<{ text: string }> }).content[0]?.text ?? "",
+      ).toContain("Group fixture");
       for (const [name, args, hashField] of [
         [
           "prepare_forward",

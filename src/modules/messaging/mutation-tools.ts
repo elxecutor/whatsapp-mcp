@@ -13,6 +13,8 @@ import {
   groupCreateActionSchema,
   groupMutationActionSchema,
 } from "../groups/mutations";
+import { type MediaMutations, sendAudioActionSchema, sendMediaActionSchema } from "../media/send";
+import { publishStatusActionSchema, type StatusMutations } from "../status/mutations";
 import { MessagingMutations, mutationActionSchema } from "./mutations";
 
 export function registerMessagingMutations(
@@ -21,6 +23,8 @@ export function registerMessagingMutations(
   lifecycle?: WhatsAppLifecycle,
   groupMutations?: GroupMutations,
   chatMutations?: ChatMutations,
+  mediaMutations?: MediaMutations,
+  statusMutations?: StatusMutations,
 ) {
   const service = new MessagingMutations(
     repository,
@@ -196,7 +200,7 @@ export function registerMessagingMutations(
     "execute_approved_action",
     {
       description:
-        "Consume a locally approved single-use messaging or group action. Requires the exact original action.",
+        "Consume a locally approved single-use messaging, group or status action. Requires the exact original action.",
       inputSchema: {
         approvalId: z.string().uuid(),
         action: z.union([
@@ -205,6 +209,9 @@ export function registerMessagingMutations(
           groupCreateActionSchema,
           chatArchiveActionSchema,
           chatMuteActionSchema,
+          sendMediaActionSchema,
+          sendAudioActionSchema,
+          publishStatusActionSchema,
         ]),
       },
       annotations: {
@@ -231,6 +238,14 @@ export function registerMessagingMutations(
         if (args.action.action === "add_members" || args.action.action === "remove_members") {
           if (!groupMutations) throw new Error("Group mutations unavailable");
           return okResult(await groupMutations.execute(args.approvalId, args.action));
+        }
+        if (args.action.action === "send_media" || args.action.action === "send_audio") {
+          if (!mediaMutations) throw new Error("Media mutations unavailable");
+          return okResult(await mediaMutations.execute(args.approvalId, args.action));
+        }
+        if (args.action.action === "publish_status") {
+          if (!statusMutations) throw new Error("Status publishing unavailable");
+          return okResult(await statusMutations.executePublish(args.approvalId, args.action));
         }
         return okResult(await service.execute(args.approvalId, args.action));
       } catch (error) {

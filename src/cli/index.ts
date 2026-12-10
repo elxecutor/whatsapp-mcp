@@ -6,6 +6,7 @@ import { ApprovalGate } from "../core/approvals";
 import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
+import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
 import { openRepository } from "../storage/runtime";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
@@ -17,6 +18,7 @@ function usage(): never {
   bun run cli -- link [--timeout-seconds N]
   bun run cli -- unlink [--yes]
   bun run cli -- purge [--yes]
+  bun run cli -- semantic-cleanup [--yes]
 
 Linking and unlinking affect the authorized WhatsApp account. Link displays a
 pairing QR in this terminal only. Purge permanently deletes local account data.`);
@@ -40,7 +42,11 @@ async function askConfirmation(message: string, yes: boolean): Promise<boolean> 
 
 async function main(): Promise<void> {
   const [, , command, ...args] = process.argv;
-  if (!command || !["status", "link", "unlink", "purge", "approve"].includes(command)) usage();
+  if (
+    !command ||
+    !["status", "link", "unlink", "purge", "approve", "semantic-cleanup"].includes(command)
+  )
+    usage();
 
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, name: "whatsapp-mcp-cli" });
@@ -142,6 +148,59 @@ async function main(): Promise<void> {
       return;
     }
 
+    if (command === "semantic-cleanup") {
+      if (
+        args.some((argument) => argument !== "--yes") ||
+        args.filter((argument) => argument === "--yes").length > 1
+      ) {
+        usage();
+      }
+      if (!config.embeddingEndpoint) {
+        throw new Error(
+          "Configure WHATSAPP_MCP_EMBEDDING_ENDPOINT and model before stale-vector cleanup.",
+        );
+      }
+      const cleanupLock = new ConnectionLock(`${config.dataDir}/connection.lock`, config.accountId);
+      await cleanupLock.acquire();
+      try {
+        const index = new SqliteVectorIndex(repository.db, repository.accountId);
+        const activeModelKey = semanticModelKey({
+          backendId: config.embeddingBackendId,
+          backendVersion: config.embeddingBackendVersion,
+          model: config.embeddingModel,
+        });
+        const stale = index.staleModelCounts(activeModelKey);
+        if (stale.length === 0) {
+          console.log(
+            `No stale semantic vectors; active model is ${JSON.stringify(config.embeddingModel)}.`,
+          );
+          return;
+        }
+        const details = JSON.stringify(stale);
+        const accepted = await askConfirmation(
+          `Delete ${stale.reduce((sum, entry) => sum + entry.vectors, 0)} derived semantic vectors for models other than ${JSON.stringify(config.embeddingModel)}? Stale models: ${details}`,
+          yes,
+        );
+        if (!accepted) {
+          console.error("Semantic vector cleanup cancelled.");
+          process.exitCode = 1;
+          return;
+        }
+        const deletedVectors = index.deleteStaleModels(activeModelKey);
+        console.log(
+          JSON.stringify({
+            activeBackendId: config.embeddingBackendId,
+            activeBackendVersion: config.embeddingBackendVersion,
+            activeModel: config.embeddingModel,
+            deletedVectors,
+          }),
+        );
+      } finally {
+        await cleanupLock.release();
+      }
+      return;
+    }
+
     const lockPath = `${config.dataDir}/connection.lock`;
     const lifecycle = new WhatsAppLifecycle({
       accountId: config.accountId,
@@ -173,20 +232,30 @@ async function main(): Promise<void> {
         try {
           const state = await lifecycle.waitForState(["open", "logged_out", "error"], 30_000);
           if (state === "open") {
-            await lifecycle.unlink();
-            console.log("WhatsApp logout requested and local credentials removed.");
+            await lifecycle.unlink(() =>
+              askConfirmation(
+                "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",
+                false,
+              ),
+            );
+            console.log("Remote removal confirmed by user; local credentials removed.");
           } else if (state === "logged_out") {
-            await lifecycle.unlink();
-            console.log("Session was already logged out; local credentials removed.");
+            await lifecycle.unlink(() =>
+              askConfirmation(
+                "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",
+                false,
+              ),
+            );
+            console.log("Remote removal confirmed by user; local credentials removed.");
           } else {
             console.error(
               "Could not connect to WhatsApp. Local credentials were retained; retry while online or remove the device from WhatsApp → Linked devices.",
             );
             process.exitCode = 1;
           }
-        } catch (error) {
+        } catch {
           console.error(
-            `Could not confirm a server-side logout (${error instanceof Error ? error.message : "timeout"}). Local credentials were retained.`,
+            "Could not confirm device removal. Local credentials were retained; inspect WhatsApp Linked Devices.",
           );
           process.exitCode = 1;
         } finally {

@@ -13,6 +13,16 @@ const envSchema = z.object({
     .enum(["0", "1", "true", "false"])
     .optional()
     .transform((value) => value === "1" || value === "true"),
+  WHATSAPP_MCP_WHISPER_ENDPOINT: z.string().url().optional(),
+  WHATSAPP_MCP_WHISPER_MODEL: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_HEX_CLI_TRANSCRIBE: z
+    .enum(["0", "1", "true", "false"])
+    .optional()
+    .transform((value) => value === "1" || value === "true"),
+  WHATSAPP_MCP_EMBEDDING_ENDPOINT: z.string().url().optional(),
+  WHATSAPP_MCP_EMBEDDING_MODEL: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_EMBEDDING_BACKEND_ID: z.string().min(1).max(128).optional(),
+  WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION: z.string().min(1).max(128).optional(),
 });
 
 export interface Config {
@@ -23,6 +33,13 @@ export interface Config {
   readonly dbPath: string;
   readonly mediaDir: string;
   readonly liveTests: boolean;
+  readonly whisperEndpoint: string | undefined;
+  readonly whisperModel: string;
+  readonly hexCliTranscribe: boolean;
+  readonly embeddingEndpoint: string | undefined;
+  readonly embeddingModel: string;
+  readonly embeddingBackendId: string;
+  readonly embeddingBackendVersion: string;
 }
 
 export interface LoadConfigOptions {
@@ -64,6 +81,40 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
   }
 
   const values = parsed.data;
+  const whisperEndpoint = values.WHATSAPP_MCP_WHISPER_ENDPOINT;
+  if (whisperEndpoint !== undefined) {
+    const endpoint = new URL(whisperEndpoint);
+    if (
+      endpoint.protocol !== "http:" ||
+      !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
+      endpoint.username !== "" ||
+      endpoint.password !== "" ||
+      endpoint.search !== "" ||
+      endpoint.hash !== ""
+    ) {
+      throw new AppError(
+        ERROR_CODES.CONFIG_INVALID,
+        "Whisper endpoint must be a plain HTTP URL on a numeric loopback address without credentials or query parameters",
+      );
+    }
+  }
+  const embeddingEndpoint = values.WHATSAPP_MCP_EMBEDDING_ENDPOINT;
+  if (embeddingEndpoint !== undefined) {
+    const endpoint = new URL(embeddingEndpoint);
+    if (
+      endpoint.protocol !== "http:" ||
+      !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
+      endpoint.username !== "" ||
+      endpoint.password !== "" ||
+      endpoint.search !== "" ||
+      endpoint.hash !== ""
+    ) {
+      throw new AppError(
+        ERROR_CODES.CONFIG_INVALID,
+        "Embedding endpoint must be a plain HTTP URL on a numeric loopback address without credentials or query parameters",
+      );
+    }
+  }
   const dataDir = absolutePath(values.WHATSAPP_MCP_DATA_DIR ?? "./data", cwd);
   const dbPath = absolutePath(values.WHATSAPP_MCP_DB_PATH ?? "whatsapp.db", dataDir);
   const mediaDir = absolutePath(values.WHATSAPP_MCP_MEDIA_DIR ?? "media", dataDir);
@@ -76,5 +127,12 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     dbPath,
     mediaDir,
     liveTests: values.WHATSAPP_MCP_LIVE_TESTS ?? false,
+    whisperEndpoint,
+    whisperModel: values.WHATSAPP_MCP_WHISPER_MODEL ?? "whisper-1",
+    hexCliTranscribe: values.WHATSAPP_MCP_HEX_CLI_TRANSCRIBE ?? false,
+    embeddingEndpoint,
+    embeddingModel: values.WHATSAPP_MCP_EMBEDDING_MODEL ?? "local",
+    embeddingBackendId: values.WHATSAPP_MCP_EMBEDDING_BACKEND_ID ?? "openai-compatible-local",
+    embeddingBackendVersion: values.WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION ?? "unspecified",
   });
 }

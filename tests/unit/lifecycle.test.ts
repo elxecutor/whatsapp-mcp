@@ -113,6 +113,97 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("late socket events after unlink and database close are ignored", async () => {
+    const { repo, dir, db } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    await lifecycle.start(true);
+    const socket = sockets[0] as FakeSocket;
+    socket.emit("connection.update", { connection: "open" });
+    await lifecycle.unlink(async () => true);
+    await lifecycle.stop();
+    expect(repo.loadCreds()).toBeUndefined();
+    expect(repo.getConnectionState()).toBe("logged_out");
+    socket.emit("creds.update", {});
+    expect(repo.loadCreds()).toBeUndefined();
+    db.close();
+    for (const [event, data] of [
+      [
+        "connection.update",
+        { connection: "close", lastDisconnect: { error: { output: { statusCode: 401 } } } },
+      ],
+      ["connection.update", { connection: "open" }],
+      ["creds.update", {}],
+      ["messaging-history.set", {}],
+      ["messaging-history.status", {}],
+      ["chats.upsert", [{ id: "1@g.us" }]],
+      ["chats.update", [{ id: "1@g.us" }]],
+      ["chats.delete", ["1@g.us"]],
+      ["contacts.upsert", [{ id: "1@lid" }]],
+      ["contacts.update", [{ id: "1@lid" }]],
+      ["messages.upsert", { messages: [] }],
+      ["messages.update", []],
+      ["messages.delete", { keys: [] }],
+      ["message-receipt.update", []],
+    ] as Array<[EventName, unknown]>) {
+      expect(() => socket.emit(event, data)).not.toThrow();
+    }
+  });
+
+  test("failed or offline logout retains local credentials and signal keys", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    await lifecycle.start(true);
+    repo.setKeys({ session: { "fixture-key": Buffer.from("fixture") } });
+    const socket = sockets[0] as FakeSocket;
+    socket.emit("connection.update", { connection: "open" });
+    socket.logout = async () => {
+      throw new Error("fixture network failure");
+    };
+    await expect(lifecycle.unlink(async () => true)).rejects.toThrow("fixture network failure");
+    expect(repo.loadCreds()).toBeDefined();
+    expect(repo.getKeys("session", ["fixture-key"])["fixture-key"]).toBeDefined();
+    await lifecycle.stop();
+    await expect(lifecycle.unlink(async () => true)).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(repo.loadCreds()).toBeDefined();
+    expect(repo.getKeys("session", ["fixture-key"])["fixture-key"]).toBeDefined();
+  });
+
+  test("unconfirmed remote logout retains credentials even after logout request succeeds", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    await lifecycle.start(true);
+    const socket = sockets[0] as FakeSocket;
+    socket.emit("connection.update", { connection: "open" });
+    repo.setKeys({ session: { "fixture-key": Buffer.from("fixture") } });
+    await expect(lifecycle.unlink(async () => false)).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+    });
+    expect(socket.logoutCalls).toBe(1);
+    expect(repo.loadCreds()).toBeDefined();
+    expect(repo.getKeys("session", ["fixture-key"])["fixture-key"]).toBeDefined();
+    await lifecycle.stop();
+  });
   test("mute and unmute pass exact explicit values through chatModify", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];
@@ -312,6 +403,112 @@ describe("WhatsAppLifecycle", () => {
           options: { quoted },
         },
       ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+  test("uses Baileys' canonical Opus MIME when sending Ogg audio", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const audio = Buffer.from("OggSfixture");
+      expect(
+        await lifecycle.sendMedia("chat@s.whatsapp.net", {
+          mime: "audio/ogg",
+          bytes: audio,
+          fileName: "fixture.ogg",
+          caption: "fixture",
+        }),
+      ).toBe("fixture-sent");
+      expect(socket.sent[0]?.content).toEqual({
+        audio,
+        mimetype: "audio/ogg; codecs=opus",
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  test("sets the PTT flag only for the separately approved voice-note audio path", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const bytes = Buffer.from("OggSfixture");
+      await lifecycle.sendMedia("chat@s.whatsapp.net", {
+        mime: "audio/ogg",
+        bytes,
+        fileName: "voice.ogg",
+        caption: "",
+        ptt: true,
+      });
+      expect(socket.sent[0]?.content).toEqual({
+        audio: bytes,
+        mimetype: "audio/ogg; codecs=opus",
+        ptt: true,
+      });
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  test("publishes status only to the explicitly supplied audience", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      const audience = ["123@s.whatsapp.net", "456@lid"];
+      await lifecycle.publishTextStatus("explicit audience only", audience);
+      expect(socket.sent).toEqual([
+        {
+          jid: "status@broadcast",
+          content: { text: "explicit audience only" },
+          options: { statusJidList: audience },
+        },
+      ]);
+      const image = Buffer.from("validated-image");
+      await lifecycle.publishMediaStatus("image", image, "image/png", "caption", audience);
+      expect(socket.sent[1]).toEqual({
+        jid: "status@broadcast",
+        content: { image, mimetype: "image/png", caption: "caption" },
+        options: { statusJidList: audience },
+      });
+      const video = Buffer.from("validated-video");
+      await lifecycle.publishMediaStatus("video", video, "video/mp4", "", audience);
+      expect(socket.sent[2]).toEqual({
+        jid: "status@broadcast",
+        content: { video, mimetype: "video/mp4" },
+        options: { statusJidList: audience },
+      });
+      expect(lifecycle.canPublishStatus()).toBe(true);
     } finally {
       await lifecycle.stop();
     }

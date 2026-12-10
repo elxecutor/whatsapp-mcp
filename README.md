@@ -7,7 +7,9 @@ SQLite FTS5.
 > **Project status: Milestone 2 gate verified for the implemented scope.** Local authentication persistence,
 > connection ownership, event ingestion and read-only connection status are
 > implemented. QR linking, restart and message receipt were exercised with an
-> authorized test account; remote unlink remains unverified.
+> authorized test account. A live unlink request removed local credentials and
+> the user confirmed the device disappeared. Relinking with the fix was reported,
+> the lock was released, and the MCP reconnected from stored credentials.
 > Read-only chat/message tools are available for synced data. One approved text
 > send was submitted live and the user reported receipt; a protocol delivery
 > receipt was not independently confirmed. One quoted reply was submitted live;
@@ -20,9 +22,101 @@ SQLite FTS5.
 > the user confirmed the edited text and label. One delete-for-me was confirmed
 > by the user to leave the recipient's copy intact. One delete-for-everyone was
 > submitted and the user confirmed deletion in the recipient's chat;
-> search, media, voice notes and status are not implemented.
+> CLI-approved test sends for PNG, PDF, MP4 and Ogg and incoming-media downloads
+> for JPEG, PDF, PNG, MP4 and Ogg were exercised against the dedicated test group. The
+> user confirmed PNG, MP4, PDF, the corrected Ogg send, and the JPEG send
+> appeared. Incoming
+> PNG, MP4 and Ogg samples were downloaded once, verified, and removed; JPEG
+> and PDF downloads were also verified and removed. Milestone 6 voice notes are
+> verified, including an approved live PTT round trip. Local transcription is
+> explicitly enabled through Hex CLI in this project's OpenCode configuration;
+> the installed model is Parakeet, not Whisper. Summary/translation are
+> client-assisted disclosure tools only (they do not invoke a model). Milestone
+> 7 is verified for implemented operations: cached, unexpired status
+> listing/retrieval and text/image/video status publication. Publication requires
+> an explicit
+> audience JID list and trusted single-use CLI approval. The user confirmed that
+> the recipient saw approved text, image, and video statuses from the test
+> account. The sender's own My Status did not show the text status; cause is
+> unknown and documented as a limitation. Reply/delete/viewer capabilities
+> remain unsupported.
+> Milestone 8 is verified for single-owner operation: `semantic_search` uses an optional local
+> embeddings endpoint and SQLite vector index; with no endpoint configured it
+> reports `UNSUPPORTED`. Lexical `search_messages` remains available. The
+> exclusive owner lock permits one MCP process/client at a time—concurrent
+> frontends and local IPC are not implemented.
+> Real-model evaluation used three synthetic queries; Codex and Claude examples
+> remain unverified, and individual embedding servers may differ.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
+
+Semantic search is opt-in. Set `WHATSAPP_MCP_EMBEDDING_ENDPOINT` to a local
+OpenAI-compatible embeddings server base URL (for example,
+`http://127.0.0.1:11434`) and `WHATSAPP_MCP_EMBEDDING_MODEL` to its model ID.
+Set `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
+`WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` to reviewed provenance labels for the
+local service (for example, `ollama` and `0.13.0`). These labels are configured
+by the operator; the service's actual version is not automatically detected.
+Only numeric loopback HTTP endpoints are accepted; redirects are rejected.
+The first query may embed up to 5,000 synced ordinary-message texts and stored
+voice transcripts, in batches of 32, and stores vectors in the local SQLite
+database. Eligible text is sent only to the configured loopback endpoint by
+this application; verify that the
+local service itself does not forward data externally. Model quality has not
+been evaluated with a real model. See `.env.example` and
+`docs/milestones.md` for scope and limits.
+
+To review and remove vectors for embedding models other than the configured
+active model, run `bun run cli -- semantic-cleanup`. This command obtains the
+account's exclusive local lock and requires interactive confirmation. Use
+`--yes` only when you have reviewed and intentionally accepted the deletion.
+
+Milestone 5 media transfer verification is complete for supported formats;
+document extraction remains offline-tested, while optional `analyze_media` is
+not implemented because no analysis backend/client is configured.
+`list_media` and `get_media_metadata` read
+bounded metadata from locally synced, safely indexed messages; metadata is
+sender-declared and may be incomplete. They do not download media or expose
+media keys or URLs. `download_media` fetches a supported original to the
+configured private media directory (default `data/media`), with a 10 MiB
+per-file limit and 30-second timeout. It checks the completed stream, declared
+size, SHA-256 and a format signature; supported formats are JPEG, PNG, MP4,
+PDF and Ogg audio. It returns an opaque local path, not binary content. Files
+are plaintext and remain until the user deletes them; a successful signature
+check does not make a file safe to open. Failed downloads remove their partial
+file. Incoming JPEG, PDF, PNG, MP4 and Ogg originals were downloaded live,
+signature and size verified in private mode `0600`, then removed without opening their
+contents. `prepare_send_media` accepts one private regular file directly inside the
+configured media directory, validates a supported format signature and size
+(up to 10 MiB), and binds recipient, filename, MIME, size, SHA-256 and caption
+to the short-lived single-use local CLI approval. `execute_approved_action`
+rechecks the exact file before sending once. Supported sends are JPEG, PNG,
+MP4, PDF and Ogg audio; no bulk send or automatic retry is provided. Offline
+tests cover confinement and approval binding. Locally CLI-approved PNG, PDF,
+MP4 and Ogg test sends were submitted; at your explicit request, PNG/MP4/Ogg
+were each submitted one additional time. After the user reported Ogg was not
+visible, the Ogg MIME was corrected to Baileys' canonical Opus type and that
+test was submitted once; the user confirmed it appeared. Live downloads cover
+JPEG, PDF, PNG, MP4 and Ogg; the incoming copies were verified with mode
+`0600`, not opened, and removed. A CLI-approved JPEG send was submitted, and
+the user confirmed it appeared. Its synced record remains `PENDING`, Baileys'
+initial local status rather than evidence of failed delivery.
+The Ogg send path now uses Baileys' canonical `audio/ogg; codecs=opus` MIME
+instead of bare `audio/ogg`; the earlier non-visible sends used the old MIME.
+`extract_document_text` extracts
+local PDFs using pinned `pdfjs-dist`, UTF-8 text, Markdown, CSV, logs, valid JSON
+and DOCX main-document text. DOCX ZIP archives are preflighted with bounds of
+256 entries, 20 MiB total declared expansion, and 5 MiB for `word/document.xml`;
+DTD/entity declarations are rejected. Input is limited to 10 MiB; PDFs are
+capped at 40 pages, and all output at 48 KiB. Malformed, encrypted, binary,
+invalid UTF-8, unsupported or oversized files fail with structured errors.
+DOCX headers, footers, comments, embedded objects and other office formats are
+not extracted. Extracted text is untrusted input, may be incomplete, and is not
+a malware or safety scan. No document contents are sent to an external service.
+Semantic analysis is unavailable because no configured analysis backend is
+present. PDF/TXT/MD/CSV/LOG/JSON/DOCX extraction has been tested offline only;
+the milestone gate is incomplete. See the acceptance assessment in
+[docs/milestones.md](docs/milestones.md).
 
 Milestone 3's gate is verified for the implemented scope: `list_contacts`, `search_contacts`, and
 `get_contact` read locally synced records only. They use exact observed IDs and
@@ -42,7 +136,7 @@ the user's WhatsApp check showed the member remained. After an admin change, a
 separately approved removal returned status 200; a later partial group read
 no longer showed the member, and the user confirmed removal. No automatic retry
 occurred.
-Other group mutations remain live-untested;
+Some other group mutation variants remain live-untested;
 check per-member server statuses and never retry an ambiguous outcome
 automatically. One approved group creation returned a group ID, and the requested
 participant appeared in a subsequent partial metadata read, and the user confirmed
@@ -58,7 +152,25 @@ epoch millisecond end time (at most 366 days away), or explicit `null` to unmute
 permanent mute is unsupported. One approved mute patch was accepted, its exact
 value echoed locally, and the user confirmed the chat was muted. A separate
 unmute patch was accepted, the local mute-end field read null, and the user
-confirmed the chat was unmuted. The timed mute's expiry remains unverified.
+confirmed the chat was unmuted. In a later timed test, the user confirmed the
+chat was muted before the requested end and unmuted afterward without an MCP
+unmute request; the exact expiration instant was not measured.
+
+Milestone 4 is verified for the implemented scope: `search_messages` performs local FTS5 literal-phrase
+search over bounded, direct text messages. Results include ranking, snippets and
+partial sync coverage; snippets are untrusted. Chat, observed contact, inclusive
+UTC millisecond range and chat-level unread filters are supported. View-once,
+explicitly disappearing, wrapped, media, oversized and unsynced messages are excluded. Ranking may change
+between pages when the index changes. The FTS index duplicates message text in
+the local plaintext SQLite database; use disk encryption and protect backups.
+`search_attachments` indexes only bounded filenames and captions for direct
+image, video, audio and document messages. It does not download files or index
+document contents, and excludes explicitly marked view-once/disappearing media.
+`search_conversations` indexes locally synced chat/contact
+names and IDs without merging identity records. Both return partial-coverage
+warnings; attachment media type and chat-level unread filters are supported.
+All three search tools were also exercised read-only against the linked account;
+results remain limited to indexed, locally synced data.
 
 ## Requirements
 
@@ -118,8 +230,11 @@ bun run cli -- purge
 `link` displays the pairing QR in that terminal only and holds the single-owner
 lock while connected. It requires an interactive terminal so QR data cannot be
 captured in a redirected log. Stop the MCP server before using a lifecycle
-command if it owns the connection. `unlink` confirms server logout when online
-and only removes local auth after that succeeds; if offline, it retains credentials.
+command if it owns the connection. `unlink` requests logout while online, then
+requires you to confirm in WhatsApp Linked Devices that this device is no longer
+listed before removing local credentials. Baileys does not await a server
+acknowledgment for logout. If the request fails or confirmation is declined,
+local credentials are retained.
 `purge` permanently removes the account's local database records and always
 requires confirmation (or explicit `--yes`).
 

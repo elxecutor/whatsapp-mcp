@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { initAuthCreds } from "@whiskeysockets/baileys";
+import { applyMigrations } from "../../src/storage/migrations";
 import { WhatsAppRepository } from "../../src/storage/repository";
 import { createAuthState } from "../../src/whatsapp/auth-state";
 
@@ -50,11 +51,133 @@ describe("WhatsAppRepository", () => {
     expect(repository.db.query("SELECT version FROM schema_migrations").all()).toEqual([
       { version: 1 },
       { version: 2 },
+      { version: 3 },
+      { version: 4 },
+      { version: 5 },
+      { version: 6 },
+      { version: 7 },
+      { version: 8 },
+      { version: 9 },
+      { version: 10 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 2,
+      n: 10,
     });
+  });
+
+  test("migration 9 preserves indexed message vectors from a populated v8 database", () => {
+    const repository = createRepository();
+    repository.saveMessage(
+      {
+        key: { remoteJid: "123@s.whatsapp.net", id: "migrated", fromMe: false },
+        message: { conversation: "migration fixture" },
+      },
+      "event",
+    );
+    const db = repository.db;
+    db.exec(`
+      DROP TABLE semantic_embedding_models;
+      DROP TRIGGER semantic_vectors_transcript_delete;
+      DROP TRIGGER semantic_vectors_message_tombstone;
+      DROP INDEX semantic_vectors_account_model;
+      DROP TABLE semantic_vectors;
+      CREATE TABLE semantic_vectors (
+        account_id TEXT NOT NULL, chat_jid TEXT NOT NULL, message_id TEXT NOT NULL,
+        participant_jid TEXT NOT NULL DEFAULT '', model TEXT NOT NULL,
+        text_sha256 TEXT NOT NULL, dimensions INTEGER NOT NULL, vector_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,chat_jid,message_id,participant_jid,model),
+        FOREIGN KEY(account_id,chat_jid,message_id,participant_jid)
+          REFERENCES messages(account_id,chat_jid,message_id,participant_jid) ON DELETE CASCADE
+      );
+      CREATE INDEX semantic_vectors_account_model ON semantic_vectors(account_id,model);
+      CREATE TRIGGER semantic_vectors_message_tombstone AFTER UPDATE OF tombstone_scope ON messages
+        WHEN NEW.tombstone_scope IS NOT NULL BEGIN
+        DELETE FROM semantic_vectors WHERE account_id=OLD.account_id
+          AND chat_jid=OLD.chat_jid AND message_id=OLD.message_id
+          AND participant_jid=OLD.participant_jid;
+      END;
+    `);
+    db.query(
+      `INSERT INTO semantic_vectors(account_id,chat_jid,message_id,participant_jid,model,
+        text_sha256,dimensions,vector_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      repository.accountId,
+      "123@s.whatsapp.net",
+      "migrated",
+      "",
+      "model-v8",
+      "a".repeat(64),
+      2,
+      "[0.25,0.75]",
+      new Date(0).toISOString(),
+    );
+    db.query("DELETE FROM schema_migrations WHERE version>=9").run();
+
+    applyMigrations(db);
+
+    expect(
+      db
+        .query(
+          `SELECT source,model,text_sha256,dimensions,vector_json FROM semantic_vectors
+           WHERE account_id=? AND message_id='migrated'`,
+        )
+        .get(repository.accountId),
+    ).toEqual({
+      source: "message",
+      model: "model-v8",
+      text_sha256: "a".repeat(64),
+      dimensions: 2,
+      vector_json: "[0.25,0.75]",
+    });
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(
+      db
+        .query(
+          `SELECT backend_id,backend_version,model FROM semantic_embedding_models
+           WHERE account_id=? AND model='model-v8'`,
+        )
+        .get(repository.accountId),
+    ).toEqual({ backend_id: "legacy", backend_version: "unknown", model: "model-v8" });
+  });
+
+  test("migration 10 rolls back partial provenance schema on failure and can retry", () => {
+    const repository = createRepository();
+    const db = repository.db;
+    db.exec("DROP TABLE semantic_embedding_models");
+    db.query("DELETE FROM schema_migrations WHERE version=10").run();
+    // Simulate an incompatible pre-existing object that makes migration 10 fail.
+    db.exec("CREATE TABLE semantic_embedding_models (conflict TEXT)");
+
+    expect(() => applyMigrations(db)).toThrow();
+    expect(
+      db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
+    ).toEqual({ version: 9 });
+    expect(db.query("PRAGMA table_info(semantic_embedding_models)").all()).toEqual([
+      expect.objectContaining({ name: "conflict" }),
+    ]);
+    expect(
+      db
+        .query(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='semantic_embedding_models_account'",
+        )
+        .get(),
+    ).toBeNull();
+
+    db.exec("DROP TABLE semantic_embedding_models");
+    applyMigrations(db);
+    expect(
+      db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
+    ).toEqual({ version: 10 });
+    expect(
+      db
+        .query(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='semantic_embedding_models_account'",
+        )
+        .get(),
+    ).toEqual({ name: "semantic_embedding_models_account" });
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
   test("persists Baileys auth creds and Uint8Array key values", async () => {

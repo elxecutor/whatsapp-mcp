@@ -1,9 +1,11 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { WhatsAppRepository } from "../../src/storage/repository";
 
 const root = resolve(import.meta.dir, "../..");
 const created: string[] = [];
@@ -21,13 +23,81 @@ function childEnv(dataDir: string): Record<string, string> {
   }
   env.WHATSAPP_MCP_DATA_DIR = dataDir;
   env.WHATSAPP_MCP_LOG_LEVEL = "error";
+  delete env.WHATSAPP_MCP_WHISPER_ENDPOINT;
+  delete env.WHATSAPP_MCP_WHISPER_MODEL;
   return env;
 }
 
 describe("MCP stdio handshake", () => {
+  test("SIGTERM closes an idle server cleanly and releases its database", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-shutdown-"));
+    created.push(dataDir);
+    const env = childEnv(dataDir);
+    env.WHATSAPP_MCP_LOG_LEVEL = "info";
+    const child = Bun.spawn([process.execPath, "run", join(root, "src/index.ts")], {
+      cwd: root,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    try {
+      const reader = child.stderr.getReader();
+      let stderr = "";
+      while (!stderr.includes("server ready")) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error(`server exited before ready: ${stderr}`);
+        stderr += new TextDecoder().decode(chunk.value);
+      }
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+      const database = new Database(join(dataDir, "whatsapp.db"));
+      try {
+        expect(database.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+      } finally {
+        database.close();
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  }, 30_000);
+
   test("initializes, lists the smoke tool and returns health", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "whatsapp-mcp-handshake-"));
     created.push(dataDir);
+    const mediaDir = join(dataDir, "media");
+    await mkdir(mediaDir, { mode: 0o700 });
+    const db = new Database(join(dataDir, "whatsapp.db"));
+    try {
+      const repository = new WhatsAppRepository(db, "default");
+      repository.setConnectionState("disconnected", "me@s.whatsapp.net");
+      repository.saveMessage(
+        {
+          key: { remoteJid: "123@s.whatsapp.net", id: "voice-fixture", fromMe: false },
+          messageTimestamp: 1_700_000_000,
+          message: {
+            audioMessage: {
+              ptt: true,
+              mimetype: "audio/ogg; codecs=opus",
+              fileLength: 11,
+            },
+          },
+        },
+        "event",
+      );
+      repository.saveVoiceTranscript({
+        chatId: "123@s.whatsapp.net",
+        messageId: "voice-fixture",
+        text: "untrusted fixture transcript",
+        language: "en",
+        model: "fixture-local-model",
+      });
+      await writeFile(join(mediaDir, "voice.ogg"), "OggSfixture", { mode: 0o600 });
+    } finally {
+      db.close();
+    }
 
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -70,6 +140,25 @@ describe("MCP stdio handshake", () => {
       expect(payload.data.runtime.webCrypto).toBe(true);
       expect(payload.data.safety.readOnlyByDefault).toBe(true);
 
+      const semanticSearch = await client.callTool({
+        name: "semantic_search",
+        arguments: { query: "a message about a meeting" },
+      });
+      const semanticText = (semanticSearch as { content?: Array<{ type: string; text?: string }> })
+        .content?.[0]?.text;
+      expect(semanticSearch.isError).toBe(true);
+      expect(JSON.parse(semanticText ?? "{}")).toMatchObject({
+        ok: false,
+        error: {
+          code: "UNSUPPORTED",
+          details: {
+            backendConfigured: false,
+            vectorIndexConfigured: true,
+            lexicalAlternative: "search_messages",
+          },
+        },
+      });
+
       const connectionResult = await client.callTool({
         name: "connection_status",
         arguments: {},
@@ -94,9 +183,172 @@ describe("MCP stdio handshake", () => {
       expect(connectionPayload.data.connection.state).toBe("disconnected");
       expect(connectionPayload.data.credentialsPresent).toBe(false);
 
+      const statusList = await client.callTool({ name: "list_statuses", arguments: {} });
+      const statusListText = (statusList as { content?: Array<{ type: string; text?: string }> })
+        .content?.[0]?.text;
+      expect(JSON.parse(statusListText ?? "{}")).toMatchObject({
+        ok: true,
+        data: { items: [], partial: true },
+      });
+      const preparedStatus = await client.callTool({
+        name: "prepare_publish_status",
+        arguments: {
+          content: { type: "text", text: "offline approval fixture" },
+          audienceJids: ["123@s.whatsapp.net"],
+        },
+      });
+      const preparedStatusText = (
+        preparedStatus as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0]?.text;
+      expect(JSON.parse(preparedStatusText ?? "{}")).toMatchObject({
+        ok: true,
+        data: {
+          action: {
+            action: "publish_status",
+            recipient: "status@broadcast",
+            payload: {
+              type: "text",
+              text: "offline approval fixture",
+              audienceJids: ["123@s.whatsapp.net"],
+            },
+          },
+        },
+      });
+      const unsupportedStatusViewers = await client.callTool({
+        name: "list_status_viewers",
+        arguments: { messageId: "status-fixture" },
+      });
+      const unsupportedStatusText = (
+        unsupportedStatusViewers as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0]?.text;
+      expect(JSON.parse(unsupportedStatusText ?? "{}")).toMatchObject({
+        ok: false,
+        error: { code: "UNSUPPORTED" },
+      });
+
+      const transcriptionResult = await client.callTool({
+        name: "transcribe_voice_note",
+        arguments: {
+          chatId: "123@s.whatsapp.net",
+          messageId: "does-not-exist",
+        },
+      });
+      const transcriptionBlock = (
+        transcriptionResult as { content?: Array<{ type: string; text?: string }> }
+      ).content?.[0];
+      expect(transcriptionBlock?.type).toBe("text");
+      if (
+        transcriptionBlock === undefined ||
+        transcriptionBlock.type !== "text" ||
+        transcriptionBlock.text === undefined
+      ) {
+        throw new Error("transcribe_voice_note returned no text content");
+      }
+      expect(JSON.parse(transcriptionBlock.text)).toMatchObject({
+        ok: false,
+        error: { code: "UNSUPPORTED" },
+      });
+      for (const [name, arguments_, expected] of [
+        [
+          "summarize_voice_note",
+          { chatId: "123@s.whatsapp.net", messageId: "voice-fixture" },
+          {
+            requestedOperation: "client_summarize",
+            execution: "mcp_client",
+            modelInvoked: false,
+            transcript: "untrusted fixture transcript",
+          },
+        ],
+        [
+          "translate_voice_note",
+          {
+            chatId: "123@s.whatsapp.net",
+            messageId: "voice-fixture",
+            targetLanguage: "fr",
+          },
+          {
+            requestedOperation: "client_translate",
+            execution: "mcp_client",
+            modelInvoked: false,
+            targetLanguage: "fr",
+            transcript: "untrusted fixture transcript",
+          },
+        ],
+      ] as const) {
+        const disclosure = await client.callTool({ name, arguments: arguments_ });
+        const text = (disclosure as { content?: Array<{ text?: string }> }).content?.[0]?.text;
+        expect(JSON.parse(text ?? "{}")).toMatchObject({ ok: true, data: expected });
+      }
+      const preparedAudio = await client.callTool({
+        name: "prepare_send_audio",
+        arguments: {
+          recipient: "456@s.whatsapp.net",
+          filePath: join(mediaDir, "voice.ogg"),
+        },
+      });
+      const preparedText = (preparedAudio as { content?: Array<{ text?: string }> }).content?.[0]
+        ?.text;
+      const preparedPayload = JSON.parse(preparedText ?? "{}");
+      expect(preparedPayload).toMatchObject({
+        ok: true,
+        data: {
+          action: {
+            action: "send_audio",
+            recipient: "456@s.whatsapp.net",
+            payload: { mime: "audio/ogg", ptt: true, fileName: "voice.ogg" },
+          },
+          instruction: expect.stringContaining("trusted CLI"),
+        },
+      });
+      expect(preparedPayload.data.action.payload).not.toHaveProperty("bytes");
+      expect(preparedPayload.data.approval.id).toBeTruthy();
+
       expect(listed.tools.some((tool) => tool.name === "prepare_send_message")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "execute_approved_action")).toBe(true);
       expect(listed.tools.some((tool) => tool.name === "prepare_reply")).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "search_messages")?.annotations?.readOnlyHint,
+      ).toBe(true);
+      for (const name of [
+        "search_attachments",
+        "search_conversations",
+        "list_media",
+        "get_media_metadata",
+        "extract_document_text",
+        "list_voice_notes",
+        "summarize_voice_note",
+        "translate_voice_note",
+      ]) {
+        expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
+          true,
+        );
+      }
+      expect(
+        listed.tools.find((tool) => tool.name === "download_voice_note")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
+      expect(
+        listed.tools.find((tool) => tool.name === "transcribe_voice_note")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: true });
+      expect(
+        listed.tools.find((tool) => tool.name === "prepare_send_audio")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
+      expect(
+        listed.tools.find((tool) => tool.name === "summarize_voice_note")?.annotations
+          ?.readOnlyHint,
+      ).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "translate_voice_note")?.annotations
+          ?.readOnlyHint,
+      ).toBe(true);
+      expect(
+        listed.tools.find((tool) => tool.name === "download_media")?.annotations,
+      ).toMatchObject({
+        readOnlyHint: false,
+        openWorldHint: true,
+      });
+      expect(
+        listed.tools.find((tool) => tool.name === "prepare_send_media")?.annotations,
+      ).toMatchObject({ readOnlyHint: false, openWorldHint: false });
       for (const name of ["list_contacts", "search_contacts", "get_contact"]) {
         expect(listed.tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(
           true,

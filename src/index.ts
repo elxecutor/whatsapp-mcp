@@ -3,6 +3,7 @@ import { loadConfig } from "./config";
 import { ensurePrivateDir } from "./core/fs";
 import { createLogger, type Logger } from "./core/logger";
 import { inspectRuntime } from "./core/runtime";
+import { createShutdownHandler } from "./core/shutdown";
 import { createServer } from "./mcp/server";
 import { openRepository } from "./storage/runtime";
 import { SERVER_VERSION } from "./version";
@@ -50,24 +51,15 @@ async function main(): Promise<void> {
   });
   const transport = new StdioServerTransport();
 
-  const shutdown = (signal: string): void => {
-    logger.info("shutting down", { signal });
-    void server
-      .close()
-      .catch((error: unknown) => logger.error("error during shutdown", { error }))
-      .finally(async () => {
-        try {
-          await lifecycle.stop();
-        } catch (error) {
-          logger.error("error stopping WhatsApp lifecycle", { error });
-        } finally {
-          closeRepository();
-          process.exit(0);
-        }
-      });
-  };
-  process.once("SIGINT", () => shutdown("SIGINT"));
-  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  const shutdown = createShutdownHandler({
+    closeServer: () => server.close(),
+    stopLifecycle: () => lifecycle.stop(),
+    closeStorage: closeRepository,
+    logger,
+    exit: (code) => process.exit(code),
+  });
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
   await server.connect(transport);
   logger.info("server ready", { transport: "stdio", version: SERVER_VERSION });
