@@ -8,13 +8,12 @@ import { ensurePrivateDir } from "../core/fs";
 import { createLogger } from "../core/logger";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
 import { SqliteVectorIndex, semanticModelKey } from "../modules/search/semantic";
-import { createPrivateSnapshot } from "../storage/backup";
-import { backupMedia, restoreMedia } from "../storage/media-backup";
 import { rebindRestoredAccount } from "../storage/rebind-restored";
 import { openRepository } from "../storage/runtime";
 import { restoreWithoutCredentials } from "../storage/safe-restore";
 import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { ConnectionLock } from "../whatsapp/lock";
+import { runBackupCommand } from "./backup";
 
 function usage(): never {
   console.error(`Usage:
@@ -103,23 +102,7 @@ async function main(): Promise<void> {
   }
   await ensurePrivateDir(config.dataDir);
   if (command === "backup" || command === "backup-media" || command === "restore-media") {
-    if (
-      command === "restore-media"
-        ? args.length !== 2 || !args[0] || !args[1]
-        : args.length !== 1 || !args[0]
-    )
-      usage();
-    const lock = new ConnectionLock(`${config.dataDir}/connection.lock`, config.accountId);
-    await lock.acquire();
-    try {
-      if (command === "backup")
-        console.log(JSON.stringify(await createPrivateSnapshot(config.dbPath, args[0] as string)));
-      else if (command === "backup-media")
-        console.log(JSON.stringify(await backupMedia(config.mediaDir, args[0] as string)));
-      else console.log(JSON.stringify(await restoreMedia(args[0] as string, args[1] as string)));
-    } finally {
-      await lock.release();
-    }
+    await runBackupCommand(command, args, config, usage);
     return;
   }
   const { repository, close } = await openRepository({
