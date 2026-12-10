@@ -232,13 +232,16 @@ export function registerMessagingMutations(
               requestedSchema: {
                 type: "object",
                 properties: {
-                  approve: {
-                    type: "boolean",
-                    title: "Approve this exact action",
-                    default: false,
+                  decision: {
+                    type: "string",
+                    title: "Your decision",
+                    oneOf: [
+                      { const: "approve", title: "Approve" },
+                      { const: "decline", title: "Decline" },
+                    ],
                   },
                 },
-                required: ["approve"],
+                required: ["decision"],
               },
             }),
           );

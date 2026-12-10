@@ -33,8 +33,8 @@ test("MCP client receives an in-app approval request for the exact action", asyn
     prompted = true;
     expect(request.params.message).toContain("456@s.whatsapp.net");
     expect(request.params.message).toContain("fixture");
-    if (choice === "unchecked") return { action: "accept", content: { approve: false } };
-    if (choice === "accept") return { action: "accept", content: { approve: true } };
+    if (choice === "unchecked") return { action: "accept", content: { decision: "decline" } };
+    if (choice === "accept") return { action: "accept", content: { decision: "approve" } };
     return { action: choice };
   });
   const transport = new StdioClientTransport({
@@ -49,7 +49,7 @@ test("MCP client receives an in-app approval request for the exact action", asyn
     for (const [selection, expected] of [
       ["decline", "rejected"],
       ["cancel", "cancelled"],
-      ["unchecked", "cancelled"],
+      ["unchecked", "rejected"],
     ] as const) {
       choice = selection;
       const request = gate.prepare(action);
@@ -63,7 +63,7 @@ test("MCP client receives an in-app approval request for the exact action", asyn
         ok: true,
         data: { status: expected, message: expect.stringContaining("Nothing was sent or changed") },
       });
-      expect(gate.review(request.id).state).toBe(selection === "decline" ? "rejected" : "pending");
+      expect(gate.review(request.id).state).toBe(selection === "cancel" ? "pending" : "rejected");
       expect(() => gate.consume(request.id, action)).toThrow();
     }
     choice = "accept";

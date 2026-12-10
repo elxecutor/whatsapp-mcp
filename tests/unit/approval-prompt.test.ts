@@ -25,7 +25,7 @@ test("user prompt binds the reviewed action and fails closed on cancellation", a
     expect(gate.review(pending.id).state).toBe("pending");
     await promptApproval(repo, pending.id, async () => ({
       action: "accept",
-      content: { approve: true },
+      content: { decision: "approve" },
     }));
     expect(gate.review(pending.id).state).toBe("approved");
     expect(gate.consume(pending.id, action)).toEqual(action);
@@ -60,7 +60,7 @@ test("decline and prompt failures cannot approve an action", async () => {
     expect(gate.review(failed.id).state).toBe("pending");
     await promptApproval(repo, failed.id, async () => ({
       action: "accept",
-      content: { approve: false },
+      content: {},
     }));
     expect(gate.review(failed.id).state).toBe("pending");
   } finally {
