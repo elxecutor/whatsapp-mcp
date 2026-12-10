@@ -185,12 +185,19 @@ export interface SemanticBackendProvenance {
 }
 
 export function semanticModelKey(provenance: SemanticBackendProvenance): string {
-  for (const [field, value] of Object.entries(provenance)) {
+  const fields = [
+    ["backendId", provenance.backendId],
+    ["backendVersion", provenance.backendVersion],
+    ["model", provenance.model],
+  ] as const;
+  for (const [field, value] of fields) {
     if (typeof value !== "string" || !value || Buffer.byteLength(value, "utf8") > 128) {
       throw new AppError(ERROR_CODES.INVALID_INPUT, `Invalid semantic backend ${field}`);
     }
   }
-  return createHash("sha256").update(JSON.stringify(provenance)).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify(fields.map(([, value]) => value)))
+    .digest("hex");
 }
 
 export interface VectorCursor {

@@ -1098,7 +1098,8 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   that owner may be in use; the active-lifecycle test remains the isolated
   fake-socket test above.
 - Full suite after filters, pagination, provenance, migration rollback coverage,
-  and streaming bounds: 218 passed, 1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
+  streaming bounds, and canonical provenance-key validation: 219 passed,
+  1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
   this is not concurrent MCP-client support. There is no private local IPC,
@@ -1135,12 +1136,15 @@ capabilities work without an embedding service.
   `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
   identity and `unspecified` version. SQLite stores an account-scoped
   provenance registry; vector keys hash backend ID, version, and model so a
-  backend/version change cannot silently reuse vectors. Search results return
+  backend/version change cannot silently reuse vectors. Hash input is
+  canonically ordered and labels are length-validated, so caller object field
+  ordering cannot create duplicate vector namespaces. Search results return
   those labels, cursors bind to the provenance key, and stale cleanup reports
   the labels. They are configured operator assertions, not detected server
   metadata. Migration 10 preserves pre-registry vectors as `legacy`/`unknown`.
 - Tests verify version changes create distinct vector sets and report
-  provenance, migration of legacy vectors, and cleanup by active model key.
+  provenance, canonical/validated key generation, migration of legacy vectors,
+  and cleanup by active model key.
 - Migration 10 reliability test forces a schema conflict, verifies the
   transaction leaves the database at schema version 9 with no partial index,
   then removes the conflict and successfully retries the migration.

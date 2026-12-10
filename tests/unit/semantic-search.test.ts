@@ -41,6 +41,33 @@ class LabeledEvaluationBackend implements EmbeddingBackend {
 }
 
 describe("local semantic search", () => {
+  test("backend key canonicalizes provenance fields and rejects invalid labels", () => {
+    const canonical = semanticModelKey({
+      backendId: "local",
+      backendVersion: "1.2",
+      model: "embed-small",
+    });
+    const reordered = semanticModelKey({
+      model: "embed-small",
+      backendId: "local",
+      backendVersion: "1.2",
+    });
+    expect(reordered).toBe(canonical);
+    expect(
+      semanticModelKey({
+        backendId: "local",
+        backendVersion: "1.3",
+        model: "embed-small",
+      }),
+    ).not.toBe(canonical);
+    expect(() => semanticModelKey({ backendId: "", backendVersion: "1", model: "model" })).toThrow(
+      /Invalid semantic backend backendId/,
+    );
+    expect(() =>
+      semanticModelKey({ backendId: "local", backendVersion: "x".repeat(129), model: "model" }),
+    ).toThrow(/Invalid semantic backend backendVersion/);
+  });
+
   test("ranks semantic fixtures, refreshes edited text, and removes tombstones", async () => {
     const db = new Database(":memory:");
     try {
