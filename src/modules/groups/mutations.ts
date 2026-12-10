@@ -30,6 +30,30 @@ function reportedStatus(error: unknown): number | undefined {
     ? candidate
     : undefined;
 }
+
+function summarizeParticipantStatuses(
+  requested: string[],
+  rows: Array<{ status: string; jid: string | undefined }>,
+) {
+  const results = requested.map((jid) => {
+    const matches = rows.filter((row) => row?.jid === jid);
+    const status =
+      matches.length === 1 &&
+      typeof matches[0]?.status === "string" &&
+      /^[0-9]{3}$/.test(matches[0].status)
+        ? matches[0].status
+        : null;
+    return { jid, status };
+  });
+  // Do not infer aliases for IDs returned differently by Baileys.
+  const unmatchedRows = rows.filter((row) => !row?.jid || !requested.includes(row.jid));
+  const unmatchedResults = unmatchedRows.slice(0, 20).map((row) => ({
+    jid: row && participant.safeParse(row.jid).success ? row.jid : null,
+    status:
+      row && typeof row.status === "string" && /^[0-9]{3}$/.test(row.status) ? row.status : null,
+  }));
+  return { results, unmatchedResults, unmatchedTruncated: unmatchedRows.length > 20 };
+}
 export const groupMutationActionSchema = z.strictObject({
   action: z.enum(["add_members", "remove_members"]),
   recipient: group,
@@ -188,35 +212,11 @@ export class GroupMutations {
       dispatchPending = false;
       if (!Array.isArray(rows) || rows.length > 100)
         throw new Error("invalid participant response");
-      const results = action.payload.participants.map((jid) => {
-        const matches = rows.filter((row) => row?.jid === jid);
-        const status =
-          matches.length === 1 &&
-          typeof matches[0]?.status === "string" &&
-          /^[0-9]{3}$/.test(matches[0].status)
-            ? matches[0].status
-            : null;
-        return { jid, status };
-      });
-      // Baileys can report a participant using a different observed JID. Do
-      // not guess whether it aliases a requested ID, but preserve bounded
-      // server-reported statuses so callers can inspect the response.
-      const unmatchedRows = rows.filter(
-        (row) => !row?.jid || !action.payload.participants.includes(row.jid),
-      );
-      const unmatchedResults = unmatchedRows.slice(0, 20).map((row) => ({
-        jid: row && participant.safeParse(row.jid).success ? row.jid : null,
-        status:
-          row && typeof row.status === "string" && /^[0-9]{3}$/.test(row.status)
-            ? row.status
-            : null,
-      }));
+      const summary = summarizeParticipantStatuses(action.payload.participants, rows);
       this.audit(id, action.action, "submitted");
       return {
         status: "submitted",
-        results,
-        unmatchedResults,
-        unmatchedTruncated: unmatchedRows.length > 20,
+        ...summary,
         warning:
           "Statuses are server-reported; null means missing or inconsistent. Unmatched IDs are not assumed to identify requested participants. Inspect the group before further action.",
       };
