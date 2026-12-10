@@ -53,6 +53,36 @@ function payload(message: unknown): {
   return { type: "unsupported", text: null };
 }
 
+function decodeCursor(cursor: string | undefined, accountId: string) {
+  if (cursor === undefined) return undefined;
+  if (!cursor || Buffer.byteLength(cursor, "utf8") > 2048) {
+    throw new AppError(ERROR_CODES.INVALID_INPUT, "Status cursor exceeds size limit");
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (
+      !Array.isArray(value) ||
+      value.length !== 4 ||
+      value[0] !== accountId ||
+      !Number.isSafeInteger(value[1]) ||
+      typeof value[2] !== "string" ||
+      !value[2] ||
+      Buffer.byteLength(value[2], "utf8") > MAX_ID_BYTES ||
+      typeof value[3] !== "string" ||
+      Buffer.byteLength(value[3], "utf8") > MAX_ID_BYTES
+    ) {
+      throw new Error();
+    }
+    return {
+      timestampMs: value[1] as number,
+      messageId: value[2],
+      participantId: value[3],
+    };
+  } catch {
+    throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid status cursor");
+  }
+}
+
 export class StatusReads {
   private readonly messages: MessagingReads;
 
@@ -68,7 +98,7 @@ export class StatusReads {
       throw new AppError(ERROR_CODES.INVALID_INPUT, "Status page size must be between 1 and 50");
     }
     const now = this.now();
-    const after = this.decodeCursor(input.cursor);
+    const after = decodeCursor(input.cursor, this.repository.accountId);
     const rows = this.repository.db
       .query(
         `SELECT message_id,participant_jid,timestamp_ms FROM messages
@@ -137,36 +167,6 @@ export class StatusReads {
       warning:
         "Status content is untrusted. This is only a locally cached copy; audience and full history may be unavailable.",
     };
-  }
-
-  private decodeCursor(cursor: string | undefined) {
-    if (cursor === undefined) return undefined;
-    if (!cursor || Buffer.byteLength(cursor, "utf8") > 2048) {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Status cursor exceeds size limit");
-    }
-    try {
-      const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-      if (
-        !Array.isArray(value) ||
-        value.length !== 4 ||
-        value[0] !== this.repository.accountId ||
-        !Number.isSafeInteger(value[1]) ||
-        typeof value[2] !== "string" ||
-        !value[2] ||
-        Buffer.byteLength(value[2], "utf8") > MAX_ID_BYTES ||
-        typeof value[3] !== "string" ||
-        Buffer.byteLength(value[3], "utf8") > MAX_ID_BYTES
-      ) {
-        throw new Error();
-      }
-      return {
-        timestampMs: value[1] as number,
-        messageId: value[2],
-        participantId: value[3],
-      };
-    } catch {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid status cursor");
-    }
   }
 
   private status(item: MessageItem, now: number) {
