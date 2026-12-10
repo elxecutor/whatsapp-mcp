@@ -481,13 +481,17 @@ export interface SemanticSearchOptions {
 
 const semanticIdentifier = /^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/;
 
+function compareCodePoints(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function compareVectorHits(a: VectorHit, b: VectorHit): number {
   return (
     b.score - a.score ||
-    a.chatId.localeCompare(b.chatId) ||
-    a.messageId.localeCompare(b.messageId) ||
-    a.participantId.localeCompare(b.participantId) ||
-    a.source.localeCompare(b.source)
+    compareCodePoints(a.chatId, b.chatId) ||
+    compareCodePoints(a.messageId, b.messageId) ||
+    compareCodePoints(a.participantId, b.participantId) ||
+    compareCodePoints(a.source, b.source)
   );
 }
 

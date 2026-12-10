@@ -1099,7 +1099,7 @@ Dependencies: Milestones 1–9 (lexical search, storage).
   fake-socket test above.
 - Full suite after filters, pagination, provenance, migration rollback coverage,
   streaming bounds, canonical provenance-key validation, and corrupted-vector
-  tolerance: 220 passed,
+  tolerance, and locale-independent result ordering: 221 passed,
   1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
@@ -1132,7 +1132,9 @@ capabilities work without an embedding service.
   Filters apply before the 5,000-record cap. Tests cover source/chat/participant
   and time filtering, account isolation, and invalid filters.
 - Stable pagination uses a score/key cursor bound to query, provenance/model,
-  and filters; tie ordering, next-page traversal, and cursor mismatch are tested.
+  and filters; tie ordering uses locale-independent code-point comparisons.
+  Next-page traversal and cursor mismatch are tested, including an offline
+  fixture covering punctuation, ASCII case, and non-ASCII IDs.
 - Backend provenance uses explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
   `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
   identity and `unspecified` version. SQLite stores an account-scoped

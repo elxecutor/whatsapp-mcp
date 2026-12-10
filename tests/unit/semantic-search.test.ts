@@ -240,6 +240,38 @@ describe("local semantic search", () => {
     }
   });
 
+  test("equal-score ordering uses locale-independent code-point order", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "stable-order");
+      const chatId = "ordering@s.whatsapp.net";
+      for (const id of ["a", "é", "_", "A", "-"]) {
+        repo.saveMessage(
+          {
+            key: { remoteJid: chatId, id, fromMe: false },
+            message: { conversation: `same text ${id}` },
+          },
+          "event",
+        );
+      }
+      const backend: EmbeddingBackend = {
+        model: "same-vector",
+        backendId: "fixture",
+        backendVersion: "1",
+        embed: async (texts) => texts.map(() => [1, 0]),
+      };
+      const result = await new SemanticSearch(
+        db,
+        repo.accountId,
+        backend,
+        new SqliteVectorIndex(db, repo.accountId),
+      ).search("query", 10);
+      expect(result.items.map((item) => item.messageId)).toEqual(["-", "A", "_", "a", "é"]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("indexes stored voice transcripts separately and removes them on deletion", async () => {
     const db = new Database(":memory:");
     try {
