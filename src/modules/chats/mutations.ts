@@ -149,8 +149,8 @@ export class ChatMutations {
       action: parsed.data,
       instruction:
         muteUntilMs === null
-          ? "Review unmuting this exact chat in the local CLI; preparation makes no change."
-          : `Review muting this exact chat until ${new Date(muteUntilMs).toISOString()} in the local CLI; preparation makes no change.`,
+          ? "Use execute to review unmuting this exact chat in-app, or approve in the local CLI; preparation makes no change."
+          : `Use execute to review muting this exact chat until ${new Date(muteUntilMs).toISOString()} in-app, or approve in the local CLI; preparation makes no change.`,
     };
   }
 
@@ -216,7 +216,7 @@ export class ChatMutations {
       approval: this.gate.prepare(result),
       action: result,
       instruction:
-        "Review the chat, archive action and exact message range reference. Synced history may be incomplete; this reference is not guaranteed to be the latest WhatsApp message.",
+        "Use execute to review the chat, archive action and exact message range reference in-app, or approve in the local CLI. Synced history may be incomplete; this reference is not guaranteed to be the latest WhatsApp message.",
     };
   }
 
