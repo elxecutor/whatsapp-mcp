@@ -63,7 +63,31 @@ On macOS the config is usually
 this repository and will be verified in a later milestone before being
 advertised as supported.
 
-## Codex and other stdio clients — not yet verified
+## Codex — example, not yet verified
+
+The following local stdio configuration follows the
+[official Codex MCP documentation](https://developers.openai.com/codex/extend/mcp).
+Add it to `~/.codex/config.toml`, or to `.codex/config.toml` in a trusted
+project. Replace both paths with absolute paths on your machine:
+
+```toml
+[mcp_servers.whatsapp-mcp]
+command = "bun"
+args = ["run", "/absolute/path/to/whatsapp-mcp/src/index.ts"]
+
+[mcp_servers.whatsapp-mcp.env]
+WHATSAPP_MCP_LOG_LEVEL = "info"
+WHATSAPP_MCP_DATA_DIR = "/absolute/path/to/whatsapp-mcp/data"
+```
+
+Ensure `bun` is on Codex's `PATH`, or use its absolute executable path. Stop
+the existing WhatsApp MCP connection owner before starting Codex: this server
+supports only one owner at a time. Within Codex, use `/mcp` to inspect the
+connection and try the read-only `server_health` tool. This example has **not**
+been tested with Codex in this repository; do not treat it as verified client
+compatibility.
+
+## Other stdio clients — not yet verified
 
 Other MCP clients generally need the executable and arguments, for example:
 

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   type EmbeddingBackend,
   LocalHttpEmbeddingBackend,
@@ -235,6 +235,62 @@ describe("local semantic search", () => {
 
       const hits = index.search(modelKey, [1, 0], { limit: 10 });
       expect(hits.map((hit) => hit.messageId)).toEqual(["valid"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("vector search restricts eligible keys in SQLite before iteration", () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "bounded-sql");
+      const other = new WhatsAppRepository(db, "bounded-other");
+      const chatId = "bounded@s.whatsapp.net";
+      for (const account of [repo, other]) {
+        for (const id of ["included", "excluded"]) {
+          account.saveMessage(
+            {
+              key: { remoteJid: chatId, id, fromMe: false },
+              message: { conversation: `fixture ${id}` },
+            },
+            "event",
+          );
+        }
+        const index = new SqliteVectorIndex(db, account.accountId);
+        index.upsert(
+          "fixture",
+          ["included", "excluded"].map((messageId) => ({
+            chatId,
+            messageId,
+            participantId: "",
+            source: "message" as const,
+            textHash: (account === repo ? "a" : "b").repeat(64),
+            vector: [1, 0],
+          })),
+        );
+      }
+      const spy = spyOn(db, "query");
+      try {
+        const index = new SqliteVectorIndex(db, repo.accountId);
+        const eligibleKeys = new Set([JSON.stringify([chatId, "included", "", "message"])]);
+        expect(index.search("fixture", [1, 0], { limit: 10, eligibleKeys })).toHaveLength(1);
+        expect(index.search("fixture", [1, 0], { limit: 10, eligibleKeys: new Set() })).toEqual([]);
+        expect([...index.getTextHashes("fixture", eligibleKeys).values()]).toEqual([
+          "a".repeat(64),
+        ]);
+        expect(index.getTextHashes("fixture", new Set()).size).toBe(0);
+        expect([
+          ...new SqliteVectorIndex(db, other.accountId)
+            .getTextHashes("fixture", eligibleKeys)
+            .values(),
+        ]).toEqual(["b".repeat(64)]);
+        const sql = String(spy.mock.calls[0]?.[0]);
+        expect(sql).toContain("FROM json_each(?)");
+        expect(sql).toContain("v.account_id=? AND v.model=?");
+        expect(String(spy.mock.calls[2]?.[0])).toContain("FROM json_each(?)");
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       db.close();
     }
@@ -480,6 +536,40 @@ describe("local semantic search", () => {
     }
   });
 
+  test("semantic cursor rejects a changed bounded corpus", async () => {
+    const db = new Database(":memory:");
+    try {
+      const repo = new WhatsAppRepository(db, "cursor-changes");
+      const chatId = "changes@s.whatsapp.net";
+      for (const id of ["a", "b"]) {
+        repo.saveMessage(
+          {
+            key: { remoteJid: chatId, id, fromMe: false },
+            message: { conversation: `text ${id}` },
+          },
+          "event",
+        );
+      }
+      const search = new SemanticSearch(
+        db,
+        repo.accountId,
+        { model: "fixture", embed: async (texts) => texts.map(() => [1, 0]) },
+        new SqliteVectorIndex(db, repo.accountId),
+      );
+      const first = await search.search("query", 1);
+      if (!first.nextCursor) throw new Error("Expected next page");
+      repo.updateMessage(
+        { remoteJid: chatId, id: "b", fromMe: false },
+        { message: { conversation: "edited text" } },
+      );
+      await expect(search.search("query", 1, { cursor: first.nextCursor })).rejects.toMatchObject({
+        code: "INVALID_INPUT",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test("bounds a larger corpus to 5,000 records and reports partial coverage", async () => {
     const db = new Database(":memory:");
     try {
@@ -492,19 +582,102 @@ describe("local semantic search", () => {
               id: `message-${String(index).padStart(5, "0")}`,
               fromMe: false,
             },
-            message: { conversation: `local fixture record ${index}` },
+            message: {
+              conversation: `local fixture record ${index}`,
+              ...(index === 4_999 ? { audioMessage: { ptt: true } } : {}),
+            },
           },
           "event",
         );
       }
-      const backend = new FixtureBackend();
-      const search = new SemanticSearch(
-        db,
-        repo.accountId,
-        backend,
-        new SqliteVectorIndex(db, repo.accountId),
+      repo.saveVoiceTranscript({
+        chatId: "large@s.whatsapp.net",
+        messageId: "message-04999",
+        text: "boundary transcript",
+        language: "en",
+        model: "fixture",
+      });
+      const other = new WhatsAppRepository(db, "large-corpus-other");
+      other.saveMessage(
+        {
+          key: { remoteJid: "large@s.whatsapp.net", id: "message-04999", fromMe: false },
+          message: { conversation: "other account" },
+        },
+        "event",
       );
-      const result = await search.search("automobile", 1);
+      const backend = new FixtureBackend();
+      const index = new SqliteVectorIndex(db, repo.accountId);
+      const modelKey = index.registerBackend({
+        backendId: backend.backendId,
+        backendVersion: backend.backendVersion,
+        model: backend.model,
+      });
+      // A prior narrower search may have indexed this high-scoring 5001st row.
+      index.upsert(modelKey, [
+        {
+          chatId: "large@s.whatsapp.net",
+          messageId: "message-05000",
+          participantId: "",
+          source: "message",
+          textHash: "a".repeat(64),
+          vector: [1, 0],
+        },
+        {
+          chatId: "large@s.whatsapp.net",
+          messageId: "message-04999",
+          participantId: "",
+          source: "transcript",
+          textHash: "b".repeat(64),
+          vector: [1, 0],
+        },
+      ]);
+      new SqliteVectorIndex(db, other.accountId).upsert(modelKey, [
+        {
+          chatId: "large@s.whatsapp.net",
+          messageId: "message-04999",
+          participantId: "",
+          source: "message",
+          textHash: "c".repeat(64),
+          vector: [1, 0],
+        },
+      ]);
+      const search = new SemanticSearch(db, repo.accountId, backend, index);
+      const hashSpy = spyOn(index, "getTextHashes");
+      const result = await search.search("automobile", 1, { chatId: "large@s.whatsapp.net" });
+      const selectedKeys = hashSpy.mock.calls[0]?.[1];
+      expect(selectedKeys?.size).toBe(5_000);
+      expect(
+        selectedKeys?.has(JSON.stringify(["large@s.whatsapp.net", "message-05000", "", "message"])),
+      ).toBe(false);
+      const messageKey = JSON.stringify(["large@s.whatsapp.net", "message-04999", "", "message"]);
+      const transcriptKey = JSON.stringify([
+        "large@s.whatsapp.net",
+        "message-04999",
+        "",
+        "transcript",
+      ]);
+      expect(selectedKeys?.has(messageKey)).toBe(true);
+      expect(selectedKeys?.has(transcriptKey)).toBe(false);
+      expect(
+        index.getTextHashes(modelKey, new Set([messageKey, transcriptKey])).get(transcriptKey),
+      ).toBe("b".repeat(64));
+      expect(index.getTextHashes(modelKey, new Set([messageKey])).has(transcriptKey)).toBe(false);
+      expect(
+        index
+          .search(modelKey, [1, 0], { limit: 5, eligibleKeys: new Set([transcriptKey]) })
+          .map((hit) => hit.source),
+      ).toEqual(["transcript"]);
+      expect(
+        index
+          .search(modelKey, [1, 0], { limit: 5, eligibleKeys: new Set([messageKey]) })
+          .map((hit) => hit.source),
+      ).toEqual(["message"]);
+      expect(
+        new SqliteVectorIndex(db, other.accountId)
+          .getTextHashes(modelKey, new Set([messageKey, transcriptKey]))
+          .get(messageKey),
+      ).toBe("c".repeat(64));
+      hashSpy.mockRestore();
       expect(result).toMatchObject({
         partial: true,
         indexedRecords: 5_000,
@@ -514,6 +687,21 @@ describe("local semantic search", () => {
       expect(backend.calls.slice(0, -1).flat().length).toBe(5_000);
       expect(Math.max(...backend.calls.slice(0, -1).map((batch) => batch.length))).toBe(32);
       expect(backend.calls.at(-1)).toEqual(["automobile"]);
+      expect(result.items.map((item) => item.messageId)).toEqual(["message-00000"]);
+      expect(result.nextCursor).toBeTruthy();
+      if (!result.nextCursor) throw new Error("Expected second page");
+      const next = await search.search("automobile", 1, {
+        chatId: "large@s.whatsapp.net",
+        cursor: result.nextCursor,
+      });
+      expect(next.items.map((item) => item.messageId)).toEqual(["message-00001"]);
+      const transcriptOnly = await search.search("automobile", 1, {
+        chatId: "large@s.whatsapp.net",
+        source: "transcript",
+      });
+      expect(transcriptOnly.items.map((item) => [item.messageId, item.source])).toEqual([
+        ["message-04999", "transcript"],
+      ]);
     } finally {
       db.close();
     }

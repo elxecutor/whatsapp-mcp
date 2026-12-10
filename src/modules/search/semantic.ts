@@ -173,7 +173,7 @@ export interface VectorHit {
 
 export interface VectorIndex {
   registerBackend(provenance: SemanticBackendProvenance): string;
-  getTextHashes(model: string): Map<string, string>;
+  getTextHashes(model: string, eligibleKeys?: ReadonlySet<string>): Map<string, string>;
   upsert(model: string, rows: readonly IndexedVector[]): void;
   search(model: string, query: readonly number[], options: VectorSearchOptions): VectorHit[];
 }
@@ -210,6 +210,8 @@ export interface VectorCursor {
 
 export interface VectorSearchOptions {
   readonly limit: number;
+  /** When provided, only these composite corpus keys may be ranked. */
+  readonly eligibleKeys?: ReadonlySet<string>;
   readonly chatId?: string;
   readonly participantId?: string;
   readonly source?: "message" | "transcript";
@@ -235,6 +237,12 @@ function compositeKey(
 ): string {
   return JSON.stringify([chatId, messageId, participantId, source]);
 }
+
+const ELIGIBLE_VECTOR_KEYS_SQL = `AND (v.chat_jid,v.message_id,v.participant_jid,v.source) IN (
+  SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),
+    json_extract(value,'$[2]'),json_extract(value,'$[3]')
+  FROM json_each(?)
+)`;
 
 export class SqliteVectorIndex implements VectorIndex {
   constructor(
@@ -266,13 +274,18 @@ export class SqliteVectorIndex implements VectorIndex {
     return modelKey;
   }
 
-  getTextHashes(model: string): Map<string, string> {
+  getTextHashes(model: string, eligibleKeys?: ReadonlySet<string>): Map<string, string> {
     const rows = this.db
       .query(
-        `SELECT chat_jid,message_id,participant_jid,source,text_sha256 FROM semantic_vectors
-         WHERE account_id=? AND model=?`,
+        `SELECT v.chat_jid,v.message_id,v.participant_jid,v.source,v.text_sha256
+         FROM semantic_vectors v WHERE v.account_id=? AND v.model=?
+         ${eligibleKeys ? ELIGIBLE_VECTOR_KEYS_SQL : ""}`,
       )
-      .all(this.accountId, model) as Array<{
+      .all(
+        this.accountId,
+        model,
+        ...(eligibleKeys ? [JSON.stringify([...eligibleKeys])] : []),
+      ) as Array<{
       chat_jid: string;
       message_id: string;
       participant_jid: string;
@@ -328,6 +341,22 @@ export class SqliteVectorIndex implements VectorIndex {
   }
 
   search(model: string, query: readonly number[], options: VectorSearchOptions): VectorHit[] {
+    const eligibleClause = options.eligibleKeys ? ELIGIBLE_VECTOR_KEYS_SQL : "";
+    const params = [
+      this.accountId,
+      model,
+      options.chatId ?? null,
+      options.chatId ?? null,
+      options.participantId ?? null,
+      options.participantId ?? null,
+      options.source ?? null,
+      options.source ?? null,
+      options.fromMs ?? null,
+      options.fromMs ?? null,
+      options.toMs ?? null,
+      options.toMs ?? null,
+      ...(options.eligibleKeys ? [JSON.stringify([...options.eligibleKeys])] : []),
+    ];
     const rows = this.db
       .query(
         `SELECT v.chat_jid,v.message_id,v.participant_jid,v.source,v.dimensions,v.vector_json,
@@ -340,22 +369,10 @@ export class SqliteVectorIndex implements VectorIndex {
            AND (? IS NULL OR v.participant_jid=?)
            AND (? IS NULL OR v.source=?)
            AND (? IS NULL OR m.timestamp_ms>=?)
-           AND (? IS NULL OR m.timestamp_ms<=?)`,
+            AND (? IS NULL OR m.timestamp_ms<=?)
+            ${eligibleClause}`,
       )
-      .all(
-        this.accountId,
-        model,
-        options.chatId ?? null,
-        options.chatId ?? null,
-        options.participantId ?? null,
-        options.participantId ?? null,
-        options.source ?? null,
-        options.source ?? null,
-        options.fromMs ?? null,
-        options.fromMs ?? null,
-        options.toMs ?? null,
-        options.toMs ?? null,
-      ) as Array<{
+      .iterate(...params) as Iterable<{
       chat_jid: string;
       message_id: string;
       participant_jid: string;
@@ -584,11 +601,28 @@ export class SemanticSearch {
         options.toMs ?? null,
       ) as CorpusRow[];
     const bounded = corpus.slice(0, 5000);
+    const corpusHash = createHash("sha256");
+    for (const row of bounded) {
+      corpusHash.update(
+        JSON.stringify([
+          row.chat_jid,
+          row.message_id,
+          row.participant_jid,
+          row.source,
+          row.timestamp_ms,
+          row.body,
+        ]),
+      );
+      corpusHash.update("\n");
+    }
     const binding = createHash("sha256")
       .update(
         JSON.stringify([
+          this.accountId,
           query.trim(),
           modelKey,
+          corpusHash.digest("hex"),
+          corpus.length > 5000,
           options.chatId ?? null,
           options.participantId ?? null,
           options.source ?? null,
@@ -628,7 +662,12 @@ export class SemanticSearch {
         throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid semantic search cursor");
       }
     }
-    const priorHashes = this.index.getTextHashes(modelKey);
+    const eligibleKeys = new Set(
+      bounded.map((row) =>
+        compositeKey(row.chat_jid, row.message_id, row.participant_jid, row.source),
+      ),
+    );
+    const priorHashes = this.index.getTextHashes(modelKey, eligibleKeys);
     const missing: Array<{ row: CorpusRow; textHash: string }> = [];
     for (const row of bounded) {
       const key = compositeKey(row.chat_jid, row.message_id, row.participant_jid, row.source);
@@ -669,6 +708,7 @@ export class SemanticSearch {
       throw new AppError(ERROR_CODES.UNAVAILABLE, "Embedding backend returned no query vector");
     const hits = this.index.search(modelKey, queryVector, {
       limit: limit + 1,
+      eligibleKeys,
       ...(options.chatId ? { chatId: options.chatId } : {}),
       ...(options.participantId ? { participantId: options.participantId } : {}),
       ...(options.source ? { source: options.source } : {}),

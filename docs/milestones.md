@@ -1053,7 +1053,7 @@ limitations, not claims of verified behavior.
 
 ---
 
-## Milestone 8 — P2: semantic search and multi-client local operation — **in progress (live shutdown and real-model quality deferred)**
+## Milestone 8 — P2: semantic search and multi-client local operation — **verified (single-client scope; limitations below)**
 
 Dependencies: Milestones 1–9 (lexical search, storage).
 
@@ -1093,13 +1093,20 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 - Streaming response bound is tested with a body over 20 MiB and confirms
   reader cancellation as soon as the limit is exceeded. A stalled response-body
   read also times out (not only a stalled initial fetch).
-- A read-only `bun run cli -- status` check on 2026-12-10 reported an open
-  connection with stored credentials. No live shutdown was attempted because
-  that owner may be in use; the active-lifecycle test remains the isolated
-  fake-socket test above.
+- On 2026-12-10, after the user confirmed the connected account was a test
+  account and explicitly approved interruption, a live owner running
+  `bun run src/index.ts` received SIGTERM. Beforehand the account state was
+  `open` with credentials present; afterward the owner PID was absent, the
+  connection lock was absent, the stored state was `disconnected`, and
+  `PRAGMA integrity_check` returned `ok`. The process was not a child of the
+  test harness, so its exit code and remote socket closure were not observed.
+  A subsequent controlled child-process run opened the same test account and
+  exited 0 after SIGTERM; its lock was removed, state was `disconnected`, and
+  SQLite integrity was `ok`. Remote socket closure was not independently
+  observed. No messages or statuses were sent.
 - Full suite after filters, pagination, provenance, migration rollback coverage,
-  streaming bounds, canonical provenance-key validation, and corrupted-vector
-  tolerance, and locale-independent result ordering: 221 passed,
+  streaming bounds, canonical provenance-key validation, corrupted-vector
+  tolerance, SQL-bounded retrieval and cursor change detection: 223 passed,
   1 skipped, 0 failed. Typecheck, lint, MCP smoke, and
   `git diff --check` passed.
 - The repository's exclusive local lock continues to enforce a single owner;
@@ -1117,13 +1124,51 @@ Dependencies: Milestones 1–9 (lexical search, storage).
 
 ### Scope decision
 
-On 2026-12-09 the user said a real embedding model is not needed. The optional
-semantic backend remains disabled unless explicitly configured; no model was
-installed or downloaded. Real-model retrieval metrics are intentionally
-deferred and are not evidence of quality. Lexical search and other MCP
-capabilities work without an embedding service.
+On 2026-12-09 the user said a real embedding model was not needed. On 2026-12-10
+the user requested a real model instead, authorizing evaluation. The optional
+configured HTTP backend remains disabled unless explicitly configured; lexical
+search and other MCP capabilities work without it.
+
+### Real-model evaluation
+
+- On 2026-12-10, `Xenova/all-MiniLM-L6-v2` (quantized q8 ONNX) ran locally
+  through `@huggingface/transformers` 4.3.2, installed with its model cache under
+  `/tmp/opencode/whatsapp-embedding-eval`. No WhatsApp account data was used:
+  the evaluation used an in-memory SQLite repository with three synthetic
+  messages and the same three labeled queries as the fake-backend fixture.
+- Command: `bun run evaluate.ts` from that temporary directory. Output:
+  automobile → car; fruit → fruit; locomotive → rail; **recall@1 = 3/3 (1.0)**.
+  This tiny set demonstrates the integration and is not a meaningful general
+  quality benchmark. A second run used the production `LocalHttpEmbeddingBackend`
+  against a temporary OpenAI-compatible HTTP shim bound to numeric loopback;
+  the shim ran the same model locally and produced the same 3/3 result. This
+  exercises the HTTP adapter, not a third-party embedding server. Performance on
+  real WhatsApp data was not tested. The temporary script and cache may be
+  removed by the operating system.
 
 ### Acceptance status
+
+The original Milestone 8 gate in `AGENTS.md` is reconciled as follows:
+
+| Criterion                                                                              | Status and evidence                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Optional semantic search, replaceable index, lexical fallback, provenance and coverage | Implemented; production HTTP adapter tested with a real model behind a temporary loopback shim. Disabled semantic backend returns `UNSUPPORTED` in `tests/integration/mcp-handshake.test.ts`.                      |
+| Labeled retrieval evaluation                                                           | Real local q8 model with three synthetic labeled queries: recall@1 3/3 (1.0), including through the loopback adapter. The set is too small for broad quality claims.                                               |
+| Concurrent isolation/locking                                                           | Exclusive-owner alternative selected and documented, not multi-client isolation. `tests/unit/lock.test.ts` checks lock conflict and release; simultaneous frontend operation is unsupported.                       |
+| Clean shutdown                                                                         | Fake-socket subprocess and authorized live Baileys owner SIGTERM checks passed, including child exit 0, lock removal, disconnected state and SQLite integrity. Remote socket close was not independently observed. |
+| Client setup and verification                                                          | OpenCode was independently verified as documented in `docs/clients.md`. Claude Desktop and Codex examples are unverified; neither executable was available on PATH during this review.                             |
+
+**Remaining actionable work:** independently verify any additional client before
+advertising it as supported. A Codex-specific example was added using the
+[official Codex MCP documentation](https://developers.openai.com/codex/extend/mcp),
+but has not been exercised in Codex.
+Private IPC and concurrent frontend isolation are out of the selected
+single-owner scope unless concurrent clients are requested.
+
+The milestone gate is **verified for the selected single-owner scope**.
+OpenCode is the only independently verified advertised client; the Codex and
+Claude configuration examples remain explicitly unverified. This does not
+establish compatibility with any particular third-party embedding server.
 
 **Verified offline / with fixtures**
 
@@ -1135,6 +1180,27 @@ capabilities work without an embedding service.
   and filters; tie ordering uses locale-independent code-point comparisons.
   Next-page traversal and cursor mismatch are tested, including an offline
   fixture covering punctuation, ASCII case, and non-ASCII IDs.
+- Ranking is restricted to the selected 5,000-row filtered corpus before page
+  limits and cursors are applied. A regression fixture pre-indexes a
+  higher-scoring 5,001st row and checks that the first two pages contain the
+  eligible rows instead.
+- The SQLite vector query restricts eligible composite keys in SQL and
+  iterates the resulting rows instead of materializing all vector payloads.
+  For semantic search this bounds vector rows returned to the selected
+  5,000-record corpus; SQLite may still examine other rows internally.
+  Text-hash lookup uses the same eligible keys and account/model constraints;
+  tests cover cross-account isolation, empty key sets, and the 5,000-row
+  boundary. The corpus cap is a row count, not a strict byte-level memory cap.
+  The boundary fixture also checks a message and transcript sharing the
+  5,000th message ID: the message is eligible and the transcript is excluded;
+  vector and hash lookups distinguish both sources and a second account.
+  Concurrent-change combinations are not covered.
+- Cursors bind to the account and a hash of the bounded corpus, including
+  identifiers, source, timestamp and text. A subsequent page rejects the cursor
+  if that selected corpus changes; an edit-between-pages fixture verifies this.
+  This is change detection, not a database snapshot: transient changes that are
+  undone between calls and changes during an in-flight request are not detected.
+  Backend behavior must also remain stable for consistent scores.
 - Backend provenance uses explicit `WHATSAPP_MCP_EMBEDDING_BACKEND_ID` and
   `WHATSAPP_MCP_EMBEDDING_BACKEND_VERSION` labels, defaulting to a generic local
   identity and `unspecified` version. SQLite stores an account-scoped
@@ -1170,24 +1236,26 @@ capabilities work without an embedding service.
   SIGTERM exits 0, marks disconnected, releases the lock, and leaves SQLite
   integrity `ok`. This verifies the local shutdown sequence, not Baileys
   network close behavior.
+- **Live Baileys owner shutdown:** user-approved SIGTERM on the connected test
+  account yielded owner termination, lock removal, disconnected stored state,
+  and SQLite integrity `ok`. A controlled child process separately verified
+  exit code 0 on the same open test account. Remote close is unverified.
 
 **Deferred / not verified**
 
-- Real-model retrieval quality is explicitly deferred per the user's
-  2026-12-09 direction. Do not install/download a model or send content to a
-  hosted API unless the user later requests evaluation.
-- **Live Baileys shutdown:** the local account status check returned
-  `connectionState: open` and `credentialsPresent: true`. We cannot assume it
-  is a disposable test account or interrupt it, so no live shutdown was
-  attempted. This gate requires an explicitly authorized test account and
-  user-approved shutdown window.
+- Real-model retrieval was evaluated on three synthetic queries in-process and
+  through a temporary local HTTP shim. Real-world quality and compatibility
+  with individual third-party embedding servers remain unverified. No hosted
+  API or private WhatsApp content was used.
 - Concurrent MCP clients remain unsupported. No IPC owner/frontend exists;
   the verified operating mode is one MCP connection owner/client at a time.
 
-Gate remains open for the listed implementation and reliability work. The
-real-model quality and live Baileys shutdown gates are deferred, not claims of
-verified behavior. Concurrent clients remain unsupported; single-client
-operation is the documented mode.
+The real-model labeled fixture evaluation and local HTTP adapter have recorded
+results; additional clients and third-party backend servers remain unverified. Live shutdown
+was checked as described above; remote close was not independently observed.
+Concurrent clients remain unsupported; single-client operation is the documented
+mode. Pagination detects bounded-corpus changes between calls but does not
+provide transactional snapshot semantics.
 
 ---
 

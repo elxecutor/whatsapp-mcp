@@ -40,11 +40,13 @@ SQLite FTS5.
 > account. The sender's own My Status did not show the text status; cause is
 > unknown and documented as a limitation. Reply/delete/viewer capabilities
 > remain unsupported.
-> Milestone 8 is in progress: `semantic_search` uses an optional local
+> Milestone 8 is verified for single-owner operation: `semantic_search` uses an optional local
 > embeddings endpoint and SQLite vector index; with no endpoint configured it
 > reports `UNSUPPORTED`. Lexical `search_messages` remains available. The
 > exclusive owner lock permits one MCP process/client at a time—concurrent
 > frontends and local IPC are not implemented.
+> Real-model evaluation used three synthetic queries; Codex and Claude examples
+> remain unverified, and individual embedding servers may differ.
 > See [docs/milestones.md](docs/milestones.md) and
 > [docs/capabilities.md](docs/capabilities.md).
 
