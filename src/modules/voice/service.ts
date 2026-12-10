@@ -9,6 +9,28 @@ import type { VoiceNotes } from "./voice-notes";
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
+async function readPrivateAudio(path: string): Promise<Buffer> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await handle.stat();
+    if (
+      !stat.isFile() ||
+      (stat.mode & 0o077) !== 0 ||
+      (typeof process.getuid === "function" && stat.uid !== process.getuid()) ||
+      stat.size < 1 ||
+      stat.size > MAX_AUDIO_BYTES
+    ) {
+      throw new AppError(
+        ERROR_CODES.PERMISSION_DENIED,
+        "Downloaded audio is not a bounded private regular file",
+      );
+    }
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Downloads, transcribes locally, stores an FTS-indexed transcript, then removes the audio copy. */
 export class VoiceTranscriptionService {
   constructor(
@@ -32,26 +54,7 @@ export class VoiceTranscriptionService {
     }
     let removed = false;
     try {
-      const handle = await open(downloaded.path, constants.O_RDONLY | constants.O_NOFOLLOW);
-      let audio: Buffer;
-      try {
-        const stat = await handle.stat();
-        if (
-          !stat.isFile() ||
-          (stat.mode & 0o077) !== 0 ||
-          (typeof process.getuid === "function" && stat.uid !== process.getuid()) ||
-          stat.size < 1 ||
-          stat.size > MAX_AUDIO_BYTES
-        ) {
-          throw new AppError(
-            ERROR_CODES.PERMISSION_DENIED,
-            "Downloaded audio is not a bounded private regular file",
-          );
-        }
-        audio = await handle.readFile();
-      } finally {
-        await handle.close();
-      }
+      const audio = await readPrivateAudio(downloaded.path);
       const result = await this.transcriber.transcribe(audio);
       await unlink(downloaded.path);
       removed = true;
