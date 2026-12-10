@@ -5,6 +5,9 @@ describe("integration subprocess environment", () => {
   test("replaces inherited account, paths and network backend configuration", () => {
     const env = isolatedEnv("/tmp/fixture", {
       PATH: "/fixture/bin",
+      DATA_DIR: "/real/short-data",
+      LIVE_TESTS: "1",
+      WHATSAPP_DATA_DIR: "/real/alias-data",
       WHATSAPP_MCP_DATA_DIR: "/real/data",
       WHATSAPP_MCP_DB_PATH: "/real/db",
       WHATSAPP_MCP_MEDIA_DIR: "/real/media",
@@ -23,5 +26,8 @@ describe("integration subprocess environment", () => {
     });
     expect(env.WHATSAPP_MCP_EMBEDDING_ENDPOINT).toBeUndefined();
     expect(env.WHATSAPP_MCP_WHISPER_ENDPOINT).toBeUndefined();
+    expect(env.DATA_DIR).toBeUndefined();
+    expect(env.LIVE_TESTS).toBeUndefined();
+    expect(env.WHATSAPP_DATA_DIR).toBeUndefined();
   });
 });

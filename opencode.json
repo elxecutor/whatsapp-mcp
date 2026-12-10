@@ -2,12 +2,12 @@
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "whatsapp-mcp": {
+      "whatsapp": {
         "type": "local",
         "command": ["bun", "run", "src/index.ts"],
         "environment": {
-          "WHATSAPP_MCP_LOG_LEVEL": "info",
-          "WHATSAPP_MCP_HEX_CLI_TRANSCRIBE": "1"
+          "LOG_LEVEL": "info",
+          "HEX_CLI_TRANSCRIBE": "1"
         }
       }
     }

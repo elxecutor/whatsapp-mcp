@@ -31,31 +31,25 @@ export function registerContactReads(
     }
   };
   server.registerTool(
-    "list_contacts",
-    {
-      description: "List locally synced contacts by exact observed ID; results may be incomplete.",
-      inputSchema: { limit, cursor },
-      annotations,
-    },
-    async (args) => wrap(() => reads.list(args.limit, args.cursor)),
-  );
-  server.registerTool(
-    "search_contacts",
+    "contacts",
     {
       description:
-        "Search locally synced contact names, usernames and IDs as literal text; no identities are inferred.",
-      inputSchema: { query: z.string().min(1).max(256), limit, cursor },
+        "List, search or get locally synced contacts. Results may be incomplete; IDs are not inferred.",
+      inputSchema: {
+        action: z.enum(["list", "search", "get"]).default("list"),
+        id: z.string().min(1).max(255).optional(),
+        query: z.string().min(1).max(256).optional(),
+        limit,
+        cursor,
+      },
       annotations,
     },
-    async (args) => wrap(() => reads.list(args.limit, args.cursor, args.query)),
-  );
-  server.registerTool(
-    "get_contact",
-    {
-      description: "Get one locally synced contact by exact observed ID; aliases are not resolved.",
-      inputSchema: { id: z.string().min(1).max(255) },
-      annotations,
-    },
-    async (args) => wrap(() => reads.get(args.id)),
+    async (args) =>
+      wrap(() => {
+        if (args.action === "get") return reads.get(z.string().min(1).max(255).parse(args.id));
+        if (args.action === "search")
+          return reads.list(args.limit, args.cursor, z.string().min(1).max(256).parse(args.query));
+        return reads.list(args.limit, args.cursor);
+      }),
   );
 }

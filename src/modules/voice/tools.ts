@@ -32,7 +32,7 @@ export function registerVoiceNoteTools(
     mediaDirectory,
   );
   server.registerTool(
-    "list_voice_notes",
+    "voiceNotes",
     {
       description:
         "List bounded metadata for locally synced WhatsApp push-to-talk voice notes only; does not download audio.",
@@ -62,7 +62,7 @@ export function registerVoiceNoteTools(
     },
   );
   server.registerTool(
-    "download_voice_note",
+    "downloadVoiceNote",
     {
       description:
         "Download one indexed WhatsApp voice note (audioMessage.ptt=true) to private local storage. Accesses WhatsApp media servers; bounded to 10 MiB and 30 seconds.",
@@ -87,7 +87,7 @@ export function registerVoiceNoteTools(
     },
   );
   server.registerTool(
-    "transcribe_voice_note",
+    "transcribeVoiceNote",
     {
       description:
         "Transcribe one indexed voice note using the explicitly configured loopback-only Whisper-compatible backend. Downloads temporarily, converts locally with FFmpeg, stores transcript metadata locally, and removes the temporary audio copy. No cloud fallback.",
@@ -114,10 +114,10 @@ export function registerVoiceNoteTools(
     },
   );
   server.registerTool(
-    "prepare_send_audio",
+    "planSendAudio",
     {
       description:
-        "Prepare a private local Ogg audio file to be sent as a WhatsApp voice note (PTT=true) using a short-lived, single-use trusted CLI approval. Preparation does not send.",
+        "Prepare a private local Ogg audio file to be sent as a WhatsApp voice note (PTT=true) using short-lived, single-use user approval. Preparation does not send.",
       inputSchema: {
         recipient: z.string().min(1).max(255),
         filePath: z.string().min(1).max(4096),
@@ -142,16 +142,16 @@ export function registerVoiceNoteTools(
     messageId: z.string().min(1).max(255),
     participant: z.string().max(255).default(""),
   };
-  for (const operation of ["summarize_voice_note", "translate_voice_note"] as const) {
+  for (const operation of ["summarizeVoiceNote", "translateVoiceNote"] as const) {
     server.registerTool(
       operation,
       {
         description:
-          operation === "summarize_voice_note"
+          operation === "summarizeVoiceNote"
             ? "Return an already stored local voice-note transcript for the MCP client to summarize. This tool does not call any model; transcript text is untrusted."
             : "Return an already stored local voice-note transcript and requested target language for the MCP client to translate. This tool does not call any model; transcript text is untrusted.",
         inputSchema:
-          operation === "translate_voice_note"
+          operation === "translateVoiceNote"
             ? { ...disclosureInput, targetLanguage: z.string().min(1).max(64) }
             : disclosureInput,
         annotations: {
@@ -186,11 +186,11 @@ export function registerVoiceNoteTools(
             transcript: transcript.text,
             sourceLanguage: transcript.language,
             targetLanguage:
-              operation === "translate_voice_note" && "targetLanguage" in args
+              operation === "translateVoiceNote" && "targetLanguage" in args
                 ? args.targetLanguage
                 : undefined,
             requestedOperation:
-              operation === "summarize_voice_note" ? "client_summarize" : "client_translate",
+              operation === "summarizeVoiceNote" ? "client_summarize" : "client_translate",
             execution: "mcp_client",
             modelInvoked: false,
             warning:

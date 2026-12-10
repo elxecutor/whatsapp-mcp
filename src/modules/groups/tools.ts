@@ -32,32 +32,24 @@ export function registerGroupReads(
     }
   };
   server.registerTool(
-    "list_groups",
-    {
-      description: "List locally synced group chats, not a complete or current membership list.",
-      inputSchema: { limit, cursor: jid.optional() },
-      annotations,
-    },
-    async (args) => wrap(() => reads.list(args.limit, args.cursor)),
-  );
-  server.registerTool(
-    "get_group",
+    "groups",
     {
       description:
-        "Fetch current group metadata for a group observed in this account's local data.",
-      inputSchema: { jid },
+        "List locally synced groups, or fetch a group's metadata or members. Membership results may be incomplete.",
+      inputSchema: {
+        action: z.enum(["list", "get", "members"]).default("list"),
+        jid: jid.optional(),
+        limit,
+        cursor: z.string().min(1).max(2048).optional(),
+      },
       annotations: { ...annotations, openWorldHint: true },
     },
-    async (args) => wrap(() => reads.get(args.jid)),
-  );
-  server.registerTool(
-    "list_group_members",
-    {
-      description:
-        "Fetch and paginate observed group members and roles; a changed snapshot invalidates the cursor.",
-      inputSchema: { jid, limit, cursor: z.string().min(1).max(2048).optional() },
-      annotations: { ...annotations, openWorldHint: true },
-    },
-    async (args) => wrap(() => reads.members(args.jid, args.limit, args.cursor)),
+    async (args) =>
+      wrap(() => {
+        if (args.action === "get") return reads.get(jid.parse(args.jid));
+        if (args.action === "members")
+          return reads.members(jid.parse(args.jid), args.limit, args.cursor);
+        return reads.list(args.limit, args.cursor);
+      }),
   );
 }

@@ -194,7 +194,7 @@ export class MediaMutations {
       approval,
       action,
       instruction:
-        "Review recipient, local filename, format, size and caption in the trusted CLI. Approval is single-use; preparation does not send.",
+        "Use execute to review recipient, local filename, format, size and caption in-app, or approve in the trusted CLI. Approval is single-use; preparation does not send.",
     };
   }
 
@@ -226,7 +226,7 @@ export class MediaMutations {
       approval,
       action,
       instruction:
-        "Review recipient, Ogg file, size and voice-note/PTT mode in the trusted CLI. Approval is single-use; preparation does not send.",
+        "Use execute to review recipient, Ogg file, size and voice-note/PTT mode in-app, or approve in the trusted CLI. Approval is single-use; preparation does not send.",
     };
   }
 

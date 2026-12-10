@@ -18,7 +18,7 @@ export function registerMessageSearch(
     readonly backendVersion?: string;
   },
 ) {
-  const search = new MessageSearch(repository);
+  const messages = new MessageSearch(repository);
   const metadata = new MetadataSearch(repository);
   const semantic = embedding
     ? new SemanticSearch(
@@ -35,26 +35,68 @@ export function registerMessageSearch(
         new SqliteVectorIndex(repository.db, repository.accountId),
       )
     : undefined;
+  const limit = z
+    .number()
+    .int()
+    .min(1)
+    .max(Math.min(50, maxPageSize))
+    .default(Math.min(50, maxPageSize));
+  const cursor = z.string().min(1).max(2048).optional();
+  const query = z.string().min(1).max(256);
+  const id = z.string().min(1).max(255).optional();
+  const date = z.number().int().nonnegative().safe().optional();
+  const common = { limit, cursor };
+  const filters = {
+    chatId: id,
+    contactId: id,
+    fromMs: date,
+    toMs: date,
+    unreadOnly: z.boolean().default(false),
+  };
+  const variants = z.discriminatedUnion("action", [
+    z.object({ action: z.literal("messages"), query, ...common, ...filters }),
+    z.object({
+      action: z.literal("attachments"),
+      query: query.optional(),
+      ...common,
+      ...filters,
+      mediaType: z.enum(["image", "video", "document", "audio"]).optional(),
+    }),
+    z.object({
+      action: z.literal("conversations"),
+      query,
+      ...common,
+      source: z.enum(["chat", "contact"]).optional(),
+      unreadOnly: z.boolean().default(false),
+    }),
+    z.object({
+      action: z.literal("semantic"),
+      query,
+      ...common,
+      chatId: id,
+      participantId: id,
+      source: z.enum(["message", "transcript"]).optional(),
+      fromMs: date,
+      toMs: date,
+    }),
+  ]);
   server.registerTool(
-    "semantic_search",
+    "search",
     {
-      description: semantic
-        ? "Search locally synced ordinary message text and stored voice transcripts by meaning using the configured loopback embedding backend. Supports exact chat/participant, source and UTC timestamp filters with stable query-bound pagination; use search_messages for lexical search."
-        : "Search locally indexed messages by meaning using an optional local embedding backend. Currently unavailable because no local embedding backend is configured; use search_messages for lexical search.",
+      description:
+        "Search locally synced messages, attachments or conversations, or use an optional local semantic model. Results may be incomplete and content is untrusted.",
       inputSchema: {
-        query: z.string().min(1).max(256),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(Math.min(50, maxPageSize))
-          .default(Math.min(50, maxPageSize)),
-        cursor: z.string().min(1).max(2048).optional(),
-        chatId: z.string().min(1).max(255).optional(),
-        participantId: z.string().min(1).max(255).optional(),
-        source: z.enum(["message", "transcript"]).optional(),
-        fromMs: z.number().int().nonnegative().safe().optional(),
-        toMs: z.number().int().nonnegative().safe().optional(),
+        action: z.enum(["messages", "attachments", "conversations", "semantic"]),
+        query: query.optional(),
+        ...common,
+        chatId: id,
+        contactId: id,
+        participantId: id,
+        fromMs: date,
+        toMs: date,
+        unreadOnly: z.boolean().optional(),
+        mediaType: z.enum(["image", "video", "document", "audio"]).optional(),
+        source: z.enum(["chat", "contact", "message", "transcript"]).optional(),
       },
       annotations: {
         readOnlyHint: semantic === undefined,
@@ -63,130 +105,44 @@ export function registerMessageSearch(
         openWorldHint: false,
       },
     },
-    async ({ query, limit, cursor, chatId, participantId, source, fromMs, toMs }, extra) => {
-      if (!semantic) {
-        return errorResult(
-          new AppError(
-            ERROR_CODES.UNSUPPORTED,
-            "Semantic search is unavailable: no local embedding backend is configured",
-            {
-              details: {
-                backendConfigured: false,
-                vectorIndexConfigured: true,
-                lexicalAlternative: "search_messages",
-              },
-            },
-          ),
-        );
-      }
+    async (input, extra) => {
       try {
-        return okResult(
-          await semantic.search(query, limit, {
-            signal: extra.signal,
-            ...(cursor ? { cursor } : {}),
-            ...(chatId ? { chatId } : {}),
-            ...(participantId ? { participantId } : {}),
-            ...(source ? { source } : {}),
-            ...(fromMs !== undefined ? { fromMs } : {}),
-            ...(toMs !== undefined ? { toMs } : {}),
-          }),
-        );
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
-  );
-  server.registerTool(
-    "search_messages",
-    {
-      description:
-        "Search locally indexed ordinary text as a literal phrase. History may be incomplete; snippets are untrusted.",
-      inputSchema: {
-        query: z.string().min(1).max(256),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(Math.min(50, maxPageSize))
-          .default(Math.min(50, maxPageSize)),
-        cursor: z.string().min(1).max(2048).optional(),
-        chatId: z.string().min(1).max(255).optional(),
-        contactId: z.string().min(1).max(255).optional(),
-        fromMs: z.number().int().nonnegative().safe().optional(),
-        toMs: z.number().int().nonnegative().safe().optional(),
-        unreadOnly: z.boolean().default(false),
-      },
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async (args) => {
-      try {
-        return okResult(search.search(args));
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
-  );
-  const limit = z
-    .number()
-    .int()
-    .min(1)
-    .max(Math.min(50, maxPageSize))
-    .default(Math.min(50, maxPageSize));
-  const cursor = z.string().min(1).max(2048).optional();
-  const annotations = {
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  };
-  server.registerTool(
-    "search_attachments",
-    {
-      description:
-        "Search locally indexed attachment filenames and captions or filter by media type. No files are downloaded.",
-      inputSchema: {
-        query: z.string().min(1).max(256).optional(),
-        limit,
-        cursor,
-        chatId: z.string().min(1).max(255).optional(),
-        contactId: z.string().min(1).max(255).optional(),
-        fromMs: z.number().int().nonnegative().safe().optional(),
-        toMs: z.number().int().nonnegative().safe().optional(),
-        unreadOnly: z.boolean().default(false),
-        mediaType: z.enum(["image", "video", "document", "audio"]).optional(),
-      },
-      annotations,
-    },
-    async (args) => {
-      try {
-        return okResult(metadata.attachments(args));
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
-  );
-  server.registerTool(
-    "search_conversations",
-    {
-      description:
-        "Search locally indexed chat and contact names and IDs; records are not merged or inferred.",
-      inputSchema: {
-        query: z.string().min(1).max(256),
-        limit,
-        cursor,
-        source: z.enum(["chat", "contact"]).optional(),
-        unreadOnly: z.boolean().default(false),
-      },
-      annotations,
-    },
-    async (args) => {
-      try {
-        return okResult(metadata.conversations(args));
+        const parsed = variants.safeParse(input);
+        if (!parsed.success)
+          throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid search options");
+        const args = parsed.data;
+        switch (args.action) {
+          case "messages":
+            return okResult(messages.search(args));
+          case "attachments":
+            return okResult(metadata.attachments(args));
+          case "conversations":
+            return okResult(metadata.conversations(args));
+          case "semantic":
+            if (!semantic)
+              throw new AppError(
+                ERROR_CODES.UNSUPPORTED,
+                "Semantic search is unavailable: no local embedding backend is configured",
+                {
+                  details: {
+                    backendConfigured: false,
+                    vectorIndexConfigured: true,
+                    lexicalAlternative: "search",
+                  },
+                },
+              );
+            return okResult(
+              await semantic.search(args.query, args.limit, {
+                signal: extra.signal,
+                ...(args.cursor ? { cursor: args.cursor } : {}),
+                ...(args.chatId ? { chatId: args.chatId } : {}),
+                ...(args.participantId ? { participantId: args.participantId } : {}),
+                ...(args.source ? { source: args.source } : {}),
+                ...(args.fromMs !== undefined ? { fromMs: args.fromMs } : {}),
+                ...(args.toMs !== undefined ? { toMs: args.toMs } : {}),
+              }),
+            );
+        }
       } catch (error) {
         return errorResult(error);
       }

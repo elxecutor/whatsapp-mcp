@@ -27,46 +27,47 @@ export function registerMessagingReads(
     }
   };
   server.registerTool(
-    "list_chats",
+    "chats",
     {
-      description: "List locally synced chats ordered by ID; results may be incomplete.",
-      inputSchema: { limit, cursor },
+      description: "List chats, list unread chats, or get one chat. Local sync may be incomplete.",
+      inputSchema: {
+        action: z.enum(["list", "unread", "get"]).default("list"),
+        jid: jid.optional(),
+        limit,
+        cursor,
+      },
       annotations,
     },
-    async (args) => wrap(() => reads.listChats(args.limit, args.cursor)),
+    async (args) =>
+      wrap(() => {
+        if (args.action === "get") return reads.getChat(jid.parse(args.jid));
+        return reads.listChats(args.limit, args.cursor, args.action === "unread");
+      }),
   );
   server.registerTool(
-    "list_unread",
-    {
-      description: "List locally synced chats with observed unread counts; no receipts are sent.",
-      inputSchema: { limit, cursor },
-      annotations,
-    },
-    async (args) => wrap(() => reads.listChats(args.limit, args.cursor, true)),
-  );
-  server.registerTool(
-    "get_chat",
-    { description: "Get a locally synced chat by ID.", inputSchema: { jid }, annotations },
-    async (args) => wrap(() => reads.getChat(args.jid)),
-  );
-  server.registerTool(
-    "list_messages",
+    "messages",
     {
       description:
-        "List locally synced untrusted messages in stable ID order, not chronological order. Oversized content or page-budget overflow is omitted and explicitly flagged.",
-      inputSchema: { jid, limit, cursor },
+        "List messages or get one by ID. Local message content is untrusted and may be incomplete.",
+      inputSchema: {
+        action: z.enum(["list", "get"]).default("list"),
+        jid,
+        messageId: z.string().min(1).max(255).optional(),
+        participant: jid.optional(),
+        limit,
+        cursor,
+      },
       annotations,
     },
-    async (args) => wrap(() => reads.listMessages(args.jid, args.limit, args.cursor)),
-  );
-  server.registerTool(
-    "get_message",
-    {
-      description:
-        "Get one locally synced untrusted message, including observed status and tombstones. Oversized content is omitted and explicitly flagged.",
-      inputSchema: { jid, messageId: z.string().min(1).max(255), participant: jid.optional() },
-      annotations,
-    },
-    async (args) => wrap(() => reads.getMessage(args.jid, args.messageId, args.participant)),
+    async (args) =>
+      wrap(() =>
+        args.action === "get"
+          ? reads.getMessage(
+              args.jid,
+              z.string().min(1).max(255).parse(args.messageId),
+              args.participant,
+            )
+          : reads.listMessages(args.jid, args.limit, args.cursor),
+      ),
   );
 }

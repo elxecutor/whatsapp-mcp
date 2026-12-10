@@ -66,7 +66,21 @@ function absolutePath(value: string, cwd: string): string {
  * CONFIG_INVALID error rather than falling back silently.
  */
 export function loadConfig(options: LoadConfigOptions = {}): Config {
-  const env = options.env ?? process.env;
+  const originalEnv = options.env ?? process.env;
+  const env = { ...originalEnv };
+  // Refuse disagreement rather than silently selecting a different account or path.
+  for (const name of Object.keys(envSchema.shape)) {
+    const suffix = name.replace(/^WHATSAPP_MCP_/, "");
+    const aliases = [suffix, `WHATSAPP_${suffix}`, name];
+    const provided = aliases.filter((alias) => originalEnv[alias] !== undefined);
+    if (new Set(provided.map((alias) => originalEnv[alias])).size > 1) {
+      throw new AppError(
+        ERROR_CODES.CONFIG_INVALID,
+        `Conflicting configuration: ${provided.join(", ")}`,
+      );
+    }
+    if (provided[0]) env[name] = originalEnv[provided[0]];
+  }
   const cwd = options.cwd ?? process.cwd();
 
   const parsed = envSchema.safeParse(env);

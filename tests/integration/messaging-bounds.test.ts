@@ -87,29 +87,35 @@ describe("bounded messaging over MCP stdio", () => {
     try {
       await client.connect(transport);
       const contacts = await client.callTool({
-        name: "search_contacts",
-        arguments: { query: "Contact fixture" },
+        name: "contacts",
+        arguments: { action: "search", query: "Contact fixture" },
       });
       expect(contacts.isError).toBeFalsy();
       const contactsRaw = (contacts as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(contactsRaw).toContain("contact@lid");
       expect(contactsRaw).toContain('"partial":true');
       const contact = await client.callTool({
-        name: "get_contact",
-        arguments: { id: "contact@lid" },
+        name: "contacts",
+        arguments: { action: "get", id: "contact@lid" },
       });
       expect(contact.isError).toBeFalsy();
-      const groups = await client.callTool({ name: "list_groups", arguments: {} });
+      const groups = await client.callTool({ name: "groups", arguments: {} });
       expect(groups.isError).toBeFalsy();
       const groupsRaw = (groups as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(groupsRaw).toContain("Group fixture");
       expect(groupsRaw).toContain('"partial":true');
-      const group = await client.callTool({ name: "get_group", arguments: { jid: "123@g.us" } });
+      const group = await client.callTool({
+        name: "groups",
+        arguments: { action: "get", jid: "123@g.us" },
+      });
       const groupRaw = (group as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(groupRaw).toContain("UNAVAILABLE");
       const prepareGroup = await client.callTool({
-        name: "prepare_add_members",
-        arguments: { recipient: "123@g.us", participants: ["1@lid"] },
+        name: "prepare",
+        arguments: {
+          action: "addMembers",
+          input: { recipient: "123@g.us", participants: ["1@lid"] },
+        },
       });
       expect(prepareGroup.isError).toBeFalsy();
       const groupActionRaw =
@@ -118,15 +124,18 @@ describe("bounded messaging over MCP stdio", () => {
         data: { approval: { id: string }; action: unknown };
       };
       const executeGroup = await client.callTool({
-        name: "execute_approved_action",
+        name: "execute",
         arguments: { approvalId: groupAction.data.approval.id, action: groupAction.data.action },
       });
       const executeRaw =
         (executeGroup as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(executeRaw).toContain("UNAVAILABLE");
       const prepareCreate = await client.callTool({
-        name: "prepare_create_group",
-        arguments: { subject: "offline fixture", participants: ["1@lid"] },
+        name: "prepare",
+        arguments: {
+          action: "createGroup",
+          input: { subject: "offline fixture", participants: ["1@lid"] },
+        },
       });
       expect(prepareCreate.isError).toBeFalsy();
       const createRaw =
@@ -135,23 +144,26 @@ describe("bounded messaging over MCP stdio", () => {
         data: { approval: { id: string }; action: unknown };
       };
       const executeCreate = await client.callTool({
-        name: "execute_approved_action",
+        name: "execute",
         arguments: { approvalId: createAction.data.approval.id, action: createAction.data.action },
       });
       expect(
         (executeCreate as { content: Array<{ text: string }> }).content[0]?.text ?? "",
       ).toContain("UNAVAILABLE");
-      for (const name of ["prepare_archive_chat", "prepare_unarchive_chat"] as const) {
+      for (const operation of ["archiveChat", "unarchiveChat"] as const) {
         const prepared = await client.callTool({
-          name,
-          arguments: { recipient: "own@s.whatsapp.net", messageId: "own" },
+          name: "prepare",
+          arguments: {
+            action: operation,
+            input: { recipient: "own@s.whatsapp.net", messageId: "own" },
+          },
         });
         expect(prepared.isError).toBeFalsy();
         const raw = (prepared as { content: Array<{ text: string }> }).content[0]?.text ?? "";
         expect(raw).not.toContain(secret.toString("base64"));
         const action = JSON.parse(raw) as { data: { approval: { id: string }; action: unknown } };
         const execution = await client.callTool({
-          name: "execute_approved_action",
+          name: "execute",
           arguments: { approvalId: action.data.approval.id, action: action.data.action },
         });
         expect(
@@ -159,8 +171,11 @@ describe("bounded messaging over MCP stdio", () => {
         ).toContain("UNAVAILABLE");
       }
       const mute = await client.callTool({
-        name: "prepare_mute_chat",
-        arguments: { recipient: "own@s.whatsapp.net", muteUntilMs: null },
+        name: "prepare",
+        arguments: {
+          action: "muteChat",
+          input: { recipient: "own@s.whatsapp.net", muteUntilMs: null },
+        },
       });
       expect(mute.isError).toBeFalsy();
       const muteRaw = (mute as { content: Array<{ text: string }> }).content[0]?.text ?? "";
@@ -168,14 +183,14 @@ describe("bounded messaging over MCP stdio", () => {
         data: { approval: { id: string }; action: unknown };
       };
       const muteExec = await client.callTool({
-        name: "execute_approved_action",
+        name: "execute",
         arguments: { approvalId: muteAction.data.approval.id, action: muteAction.data.action },
       });
       expect((muteExec as { content: Array<{ text: string }> }).content[0]?.text ?? "").toContain(
         "UNAVAILABLE",
       );
       const result = await client.callTool({
-        name: "list_messages",
+        name: "messages",
         arguments: {
           jid: "chat@s.whatsapp.net",
           limit: 10,
@@ -195,7 +210,7 @@ describe("bounded messaging over MCP stdio", () => {
       expect(first.contentWarning).toContain("omitted");
       const second = payload(
         await client.callTool({
-          name: "list_messages",
+          name: "messages",
           arguments: {
             jid: "chat@s.whatsapp.net",
             limit: 10,
@@ -207,8 +222,9 @@ describe("bounded messaging over MCP stdio", () => {
       expect(second.nextCursor).toBeNull();
       const single = payload(
         await client.callTool({
-          name: "get_message",
+          name: "messages",
           arguments: {
+            action: "get",
             jid: "chat@s.whatsapp.net",
             messageId: "00",
           },
@@ -217,15 +233,18 @@ describe("bounded messaging over MCP stdio", () => {
       expect(single.item?.contentTruncated).toBe(true);
       expect(single.contentWarning).toContain("omitted");
       const readSecret = await client.callTool({
-        name: "get_message",
-        arguments: { jid: "chat@s.whatsapp.net", messageId: "11" },
+        name: "messages",
+        arguments: { action: "get", jid: "chat@s.whatsapp.net", messageId: "11" },
       });
       const readRaw = (readSecret as { content: Array<{ text: string }> }).content[0]?.text ?? "";
       expect(readRaw).not.toContain(secret.toString("base64"));
       expect(readRaw).toContain("[REDACTED]");
       const prepare = await client.callTool({
-        name: "prepare_reply",
-        arguments: { recipient: "chat@s.whatsapp.net", messageId: "11", text: "reply" },
+        name: "prepare",
+        arguments: {
+          action: "reply",
+          input: { recipient: "chat@s.whatsapp.net", messageId: "11", text: "reply" },
+        },
       });
       expect(prepare.isError).toBeFalsy();
       const preparedRaw = (prepare as { content: Array<{ text: string }> }).content[0]?.text ?? "";
@@ -234,8 +253,8 @@ describe("bounded messaging over MCP stdio", () => {
       expect(preparedRaw).toContain("quotedHash");
       expect(preparedRaw).toContain("quoted fixture");
       const search = await client.callTool({
-        name: "search_messages",
-        arguments: { query: "quoted fixture", chatId: "chat@s.whatsapp.net" },
+        name: "search",
+        arguments: { action: "messages", query: "quoted fixture", chatId: "chat@s.whatsapp.net" },
       });
       expect(search.isError).toBeFalsy();
       const searchRaw = (search as { content: Array<{ text: string }> }).content[0]?.text ?? "";
@@ -243,8 +262,8 @@ describe("bounded messaging over MCP stdio", () => {
       expect(searchRaw).not.toContain(secret.toString("base64"));
       expect(searchRaw).toContain('"partial":true');
       const attachmentSearch = await client.callTool({
-        name: "search_attachments",
-        arguments: { query: "integration", mediaType: "document" },
+        name: "search",
+        arguments: { action: "attachments", query: "integration", mediaType: "document" },
       });
       expect(attachmentSearch.isError).toBeFalsy();
       const attachmentRaw =
@@ -252,8 +271,11 @@ describe("bounded messaging over MCP stdio", () => {
       expect(attachmentRaw).toContain("integration");
       expect(attachmentRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
       const mediaList = await client.callTool({
-        name: "list_media",
-        arguments: { chatId: "own@s.whatsapp.net", mediaType: "document" },
+        name: "media",
+        arguments: {
+          action: "list",
+          input: { chatId: "own@s.whatsapp.net", mediaType: "document" },
+        },
       });
       expect(mediaList.isError).toBeFalsy();
       const mediaListRaw =
@@ -261,8 +283,11 @@ describe("bounded messaging over MCP stdio", () => {
       expect(mediaListRaw).toContain("attachment");
       expect(mediaListRaw).not.toContain("integration-report.pdf");
       const mediaMetadata = await client.callTool({
-        name: "get_media_metadata",
-        arguments: { chatId: "own@s.whatsapp.net", messageId: "attachment" },
+        name: "media",
+        arguments: {
+          action: "metadata",
+          input: { chatId: "own@s.whatsapp.net", messageId: "attachment" },
+        },
       });
       expect(mediaMetadata.isError).toBeFalsy();
       const mediaRaw =
@@ -270,8 +295,8 @@ describe("bounded messaging over MCP stdio", () => {
       expect(mediaRaw).toContain("integration-report.pdf");
       expect(mediaRaw).not.toContain(Buffer.from("integration-secret").toString("base64"));
       const conversationSearch = await client.callTool({
-        name: "search_conversations",
-        arguments: { query: "Group fixture", source: "chat" },
+        name: "search",
+        arguments: { action: "conversations", query: "Group fixture", source: "chat" },
       });
       expect(conversationSearch.isError).toBeFalsy();
       expect(
@@ -279,27 +304,30 @@ describe("bounded messaging over MCP stdio", () => {
       ).toContain("Group fixture");
       for (const [name, args, hashField] of [
         [
-          "prepare_forward",
+          "forward",
           { recipient: "other@s.whatsapp.net", sourceChat: "own@s.whatsapp.net", messageId: "own" },
           "sourceHash",
         ],
         [
-          "prepare_edit",
+          "edit",
           { recipient: "own@s.whatsapp.net", messageId: "own", text: "replacement" },
           "originalHash",
         ],
         [
-          "prepare_delete",
+          "delete",
           { recipient: "own@s.whatsapp.net", messageId: "own", scope: "local" },
           "originalHash",
         ],
         [
-          "prepare_delete",
+          "delete",
           { recipient: "own@s.whatsapp.net", messageId: "own", scope: "everyone" },
           "originalHash",
         ],
       ] as const) {
-        const result = await client.callTool({ name, arguments: args });
+        const result = await client.callTool({
+          name: "prepare",
+          arguments: { action: name, input: args },
+        });
         expect(result.isError).toBeFalsy();
         const raw = (result as { content: Array<{ text: string }> }).content[0]?.text ?? "";
         expect(raw).toContain("safe review fixture");

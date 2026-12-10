@@ -25,12 +25,12 @@ const client = new Client({ name: "whatsapp-mcp-smoke", version: "0.1.0" });
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  const healthTool = tools.find((tool) => tool.name === "server_health");
+  const healthTool = tools.find((tool) => tool.name === "health");
   if (healthTool === undefined) {
     throw new Error("server_health tool was not advertised");
   }
 
-  const result = await client.callTool({ name: "server_health", arguments: {} });
+  const result = await client.callTool({ name: "health", arguments: {} });
   const content = (result as { content?: Array<{ type: string; text?: string }> }).content;
   const block = content?.[0];
   if (block === undefined || block.type !== "text" || block.text === undefined) {
@@ -38,12 +38,16 @@ try {
   }
   const payload = JSON.parse(block.text) as {
     ok: boolean;
-    data?: { runtime?: { sqliteFts5?: boolean } };
+    data?: { name?: string; runtime?: { sqliteFts5?: boolean } };
   };
-  if (!payload.ok || payload.data?.runtime?.sqliteFts5 !== true) {
+  if (
+    !payload.ok ||
+    payload.data?.name !== "whatsapp" ||
+    payload.data.runtime?.sqliteFts5 !== true
+  ) {
     throw new Error(`server_health reported a failure: ${block.text}`);
   }
-  const connectionResult = await client.callTool({ name: "connection_status", arguments: {} });
+  const connectionResult = await client.callTool({ name: "connection", arguments: {} });
   const connectionContent = (
     connectionResult as { content?: Array<{ type: string; text?: string }> }
   ).content;

@@ -3,6 +3,18 @@ import { loadConfig } from "../../src/config";
 import { AppError } from "../../src/core/errors";
 
 describe("loadConfig", () => {
+  test("supports shorter environment names and rejects conflicting aliases", () => {
+    const config = loadConfig({
+      cwd: "/tmp/example-project",
+      env: { DATA_DIR: "private", LOG_LEVEL: "debug" },
+    });
+    expect(config.dataDir).toBe("/tmp/example-project/private");
+    expect(config.logLevel).toBe("debug");
+    expect(() =>
+      loadConfig({ env: { WHATSAPP_DATA_DIR: "a", WHATSAPP_MCP_DATA_DIR: "b" } }),
+    ).toThrow(AppError);
+    expect(() => loadConfig({ env: { DATA_DIR: "a", WHATSAPP_DATA_DIR: "b" } })).toThrow(AppError);
+  });
   test("applies documented defaults relative to cwd", () => {
     const config = loadConfig({ env: {}, cwd: "/tmp/example-project" });
     expect(config.dataDir).toBe("/tmp/example-project/data");
