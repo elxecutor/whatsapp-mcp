@@ -1,22 +1,29 @@
 # Code of Conduct
 
-We want this project to be welcoming and respectful to everyone.
+Everyone should be able to participate in WhatsApp MCP without harassment or
+discrimination. This code applies to issues, pull requests, discussions, and
+conduct when representing the project.
 
 ## Our expectations
 
-- Be considerate, constructive and respectful of different experiences.
-- Give and receive feedback about ideas and code without personal attacks.
-- Respect privacy and consent. Never share credentials, messages, contact
-  details or other personal data without authorization.
-- Do not harass, discriminate, threaten, spam or publish private information.
+- Welcome contributors of all backgrounds and experience levels.
+- Discuss ideas and code constructively. Avoid personal attacks, harassment,
+  discriminatory language, threats, and spam.
+- Respect consent and privacy. Share messages, contact details, or other
+  personal data only with permission. Keep account credentials private.
 
-## Reporting and enforcement
+## Report a concern
 
-Contact a maintainer privately through GitHub if you experience or witness
-unacceptable conduct. Do not include sensitive account data in public issues.
-Maintainers will review reports as confidentially as reasonably possible and
-may remove content, restrict participation or take other proportionate action.
-Reports involving a maintainer should be directed to another maintainer where
-one is available.
+If you experience or witness unacceptable conduct, contact a maintainer
+privately using the contact details on their GitHub profile or an established
+private channel. If the report involves a maintainer, contact another
+maintainer where available. Include what happened, when, and links to relevant
+project activity if available. Redact unrelated personal information and keep
+reports out of public issues.
 
-This code applies to project spaces and to conduct representing the project.
+## Enforcement
+
+Maintainers will handle reports as confidentially as possible. Depending on
+the conduct, they may give a warning, remove content, or restrict
+participation. Retaliation for reporting or participating in a review is
+unacceptable.
