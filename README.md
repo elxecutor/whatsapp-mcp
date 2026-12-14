@@ -1,15 +1,19 @@
+<div align="center">
+
 # WhatsApp MCP
 
 _Local-first WhatsApp MCP server for chat search, media, and approval-gated messaging_
 
-Connect a single authorized personal WhatsApp account to a local Model Context
-Protocol (MCP) client. Browse and search synced chats, retrieve media, and review
-outgoing actions before they reach WhatsApp. The server uses Bun, Baileys, and
-SQLite FTS5.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE) [![Bun 1.4.5+](https://img.shields.io/badge/Bun-1.4.5%2B-f9f1e1?style=flat-square&logo=bun)](https://bun.sh/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![CI](https://img.shields.io/github/actions/workflow/status/elxecutor/whatsapp-mcp/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/elxecutor/whatsapp-mcp/actions/workflows/ci.yml)
 
-[Quickstart](#quickstart) · [Using the tools](#using-the-tools) ·
-[Approvals](#approvals) · [Account maintenance](#account-maintenance) ·
-[Client setup](docs/clients.md) · [Contributing](CONTRIBUTING.md)
+[Features](#features) · [Quickstart](#quickstart) · [Using the tools](#using-the-tools) · [Approvals](#approvals) · [Account maintenance](#account-maintenance) · [Configuration](#configuration) · [Client setup](docs/clients.md)
+
+</div>
+
+**WhatsApp MCP** connects a single authorized personal WhatsApp account to a
+local Model Context Protocol (MCP) client. Browse and search synced chats,
+retrieve media, and review outgoing actions before they reach WhatsApp.
+Built with Bun, Baileys, and SQLite FTS5.
 
 > [!WARNING]
 > This unofficial integration can put your WhatsApp account at risk of
