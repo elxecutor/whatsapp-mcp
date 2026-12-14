@@ -2,7 +2,7 @@
 
 # WhatsApp MCP
 
-*Local-first WhatsApp MCP server for chat search, media, and approval-gated messaging*
+_Local-first WhatsApp MCP server for chat search, media, and approval-gated messaging_
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE) [![Bun 1.4.5+](https://img.shields.io/badge/Bun-1.4.5%2B-f9f1e1?style=flat-square&logo=bun)](https://bun.sh/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![CI](https://img.shields.io/github/actions/workflow/status/elxecutor/whatsapp-mcp/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/elxecutor/whatsapp-mcp/actions/workflows/ci.yml)
 
