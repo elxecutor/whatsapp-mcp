@@ -1,43 +1,51 @@
 # Contributing
 
-Thanks for helping improve WhatsApp MCP. This repository is currently private;
-contributions are subject to the access the maintainers grant.
+Contributions to WhatsApp MCP are welcome. Use the repository access granted
+by the maintainers, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Before you start
+## Report a bug or propose a change
 
-- For substantial changes, discuss the problem and proposed approach with a
-  maintainer first.
-- Use Bun 1.4.5 or newer. Install dependencies with
-  `bun install --frozen-lockfile`.
-- Keep changes focused and add tests for changed behavior. Follow `AGENTS.md`
-  for project architecture, privacy and safety constraints.
+Check the [capability matrix](docs/capabilities.md) and existing
+[issues](https://github.com/elxecutor/whatsapp-mcp/issues) first. When reporting
+a bug, include your OS, Bun version, MCP client and version, expected and actual
+behavior, and steps to reproduce with synthetic data. Discuss substantial
+changes with a maintainer before opening a pull request.
 
-## Verify changes
+> [!IMPORTANT]
+> Report security and privacy concerns privately to a maintainer. Keep QR codes,
+> credentials, private messages, contacts, media, databases, and logs containing
+> personal data out of issues, pull requests, and test fixtures.
 
-Run the offline checks before submitting:
+## Develop and verify locally
+
+Use Bun 1.4.5 or newer. From the repository root:
 
 ```sh
+bun install --frozen-lockfile
 bun run typecheck
 bun run lint
 bun test
 bun run smoke:mcp
+bun run scripts/check-runtime.ts
 ```
 
-Describe the change, testing performed and any limitations in your pull request.
-Update the README, capability matrix or milestone ledger when behavior or
-verification status changes.
+These are the offline checks in [CI](.github/workflows/ci.yml). The MCP smoke
+test starts the stdio server, checks the handshake, and calls `health`.
 
-## Privacy and live tests
+- Feature code lives in [`src/modules`](src/modules), MCP registration in
+  [`src/mcp`](src/mcp), and local connection ownership in
+  [`src/whatsapp`](src/whatsapp).
+- Keep approval enforcement and transport behavior intact. Treat retrieved
+  content as untrusted and cover changed behavior with synthetic tests.
+- Use a focused branch and open a pull request. Explain the user-facing
+  change, checks run, and any remaining verification gaps. Update the
+  [README](README.md), [client guide](docs/clients.md), or
+  [capability matrix](docs/capabilities.md) when the documented behavior or
+  verification status changes.
 
-Use synthetic fixtures for ordinary development. Never commit or share
-credentials, QR codes, private messages, contacts, media, database files or
-logs containing personal data. Treat incoming content as untrusted data.
+## Live tests
 
-Live tests are opt-in and require an authorized secondary account and explicit
-test recipients. Do not send messages, alter groups, publish statuses or make
-other real-account changes without explicit approval for each action. Do not
-automatically retry ambiguous sends. Report security or privacy concerns
-privately to a maintainer rather than publishing exploit details or personal
-data in an issue.
-
-Participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
+Live tests are opt-in and require an authorized secondary account and agreed
+test recipients. Get explicit approval for each outgoing message, group
+change, status publication, or other real-account change. Check WhatsApp after
+an ambiguous send before considering another attempt.

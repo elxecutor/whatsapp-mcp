@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { version } from "../../package.json";
 import { isolatedEnv } from "../../scripts/isolated-test-env";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
@@ -179,7 +180,7 @@ describe("MCP stdio handshake", () => {
         };
       };
       expect(payload.ok).toBe(true);
-      expect(payload.data.version).toBe("0.1.0");
+      expect(payload.data.version).toBe(version);
       expect(payload.data.transport).toBe("stdio");
       expect(payload.data.runtime.sqliteFts5).toBe(true);
       expect(payload.data.runtime.webCrypto).toBe(true);
