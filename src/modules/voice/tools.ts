@@ -117,7 +117,7 @@ export function registerVoiceNoteTools(
     "planSendAudio",
     {
       description:
-        "Prepare a private local Ogg audio file to be sent as a WhatsApp voice note (PTT=true) using short-lived, single-use user approval. Preparation does not send.",
+        "Prepare a private local Ogg audio file to be sent as a WhatsApp voice note (PTT=true) using single-use user approval. Preparation does not send.",
       inputSchema: {
         recipient: z.string().min(1).max(255),
         filePath: z.string().min(1).max(4096),

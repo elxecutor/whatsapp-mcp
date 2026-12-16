@@ -637,6 +637,30 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE restored_account_quarantine ADD COLUMN expected_lid TEXT;
     `,
   },
+  {
+    version: 13,
+    name: "messages_account_time",
+    sql: `
+      CREATE INDEX messages_account_time
+      ON messages(account_id, timestamp_ms DESC, chat_jid, message_id, participant_jid)
+      WHERE timestamp_ms IS NOT NULL AND tombstone_scope IS NULL
+        AND chat_jid <> 'status@broadcast';
+    `,
+  },
+  {
+    version: 14,
+    name: "nonexpiring_action_approvals",
+    sql: `
+      INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms)
+      SELECT id,account_id,action,'expired_on_upgrade',CAST(unixepoch('subsec') * 1000 AS INTEGER)
+      FROM action_approvals
+      WHERE state IN ('pending','approved')
+        AND expires_at_ms <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
+      UPDATE action_approvals SET state='rejected'
+      WHERE state IN ('pending','approved')
+        AND expires_at_ms <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

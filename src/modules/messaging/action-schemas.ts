@@ -15,6 +15,31 @@ export const sendActionSchema = z.strictObject({
   payload: z.strictObject({ text: textSchema }),
 });
 export type SendAction = z.infer<typeof sendActionSchema>;
+export const mentionParticipantSchema = z.string().regex(/^[0-9]{1,20}@(s\.whatsapp\.net|lid)$/);
+const mentionPhoneSchema = z.string().regex(/^[0-9]{1,20}@s\.whatsapp\.net$/);
+const mentionGroupSchema = z.string().regex(/^[0-9-]{1,240}@g\.us$/);
+export function mentionWireText(participant: string, text: string): string {
+  return `@${participant.slice(0, participant.indexOf("@"))} ${text}`;
+}
+export const sendMentionActionSchema = z
+  .strictObject({
+    action: z.literal("send_mention"),
+    recipient: mentionGroupSchema,
+    payload: z.strictObject({
+      groupSubject: z
+        .string()
+        .min(1)
+        .refine((v) => Buffer.byteLength(v, "utf8") <= 512),
+      participant: mentionParticipantSchema,
+      participantPhone: mentionPhoneSchema.nullable(),
+      text: textSchema.refine((v) => v.trim().length > 0),
+    }),
+  })
+  .refine(
+    ({ payload }) =>
+      Buffer.byteLength(mentionWireText(payload.participant, payload.text), "utf8") <= 4096,
+    "Mention text exceeds 4096 bytes",
+  );
 export const messageIdSchema = z.string().min(1).max(255);
 export const replyActionSchema = z.strictObject({
   action: z.literal("reply"),
@@ -92,6 +117,7 @@ export const deleteActionSchema = z.strictObject({
 });
 export const mutationActionSchema = z.discriminatedUnion("action", [
   sendActionSchema,
+  sendMentionActionSchema,
   replyActionSchema,
   forwardActionSchema,
   reactionActionSchema,

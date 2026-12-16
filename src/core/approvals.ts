@@ -3,11 +3,13 @@ import { z } from "zod";
 import type { WhatsAppRepository } from "../storage/repository";
 import { AppError, ERROR_CODES } from "./errors";
 
-const MAX_LIFETIME_MS = 5 * 60_000;
-const DEFAULT_LIFETIME_MS = 2 * 60_000;
+// The legacy column remains in the digest so existing approvals stay verifiable.
+// Negative one marks new approvals that never had a deadline.
+const NO_EXPIRY = -1;
 const MAX_PAYLOAD_BYTES = 32_768;
 const actionSchema = z.enum([
   "send_message",
+  "send_mention",
   "send_media",
   "send_audio",
   "publish_status",
@@ -148,9 +150,28 @@ export class ApprovalGate {
     return action;
   }
 
-  private checkExpiry(row: Row): void {
-    if (this.now() >= row.expires_at_ms)
-      throw new AppError(ERROR_CODES.APPROVAL_EXPIRED, "Approval expired");
+  private checkAction(row: Row, expected: unknown): ApprovalAction {
+    const stored = this.checked(row);
+    const action = parseAction(expected);
+    if (
+      digest(
+        this.repo.accountId,
+        this.identity(),
+        action,
+        row.id,
+        row.created_at_ms,
+        row.expires_at_ms,
+      ) !== row.digest
+    ) {
+      throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Action does not match the approval");
+    }
+    return stored;
+  }
+
+  /** Fail before prompting when the proposed execution is not the reviewed action. */
+  assertMatches(id: string, expected: unknown): void {
+    const row = this.find(id);
+    this.checkAction(row, expected);
   }
 
   private audit(row: Pick<Row, "id" | "account_id" | "action">, event: string): void {
@@ -161,22 +182,12 @@ export class ApprovalGate {
       .run(row.id, row.account_id, row.action, event, this.now());
   }
 
-  prepare(input: unknown, lifetimeMs = DEFAULT_LIFETIME_MS) {
-    if (!Number.isInteger(lifetimeMs) || lifetimeMs < 1 || lifetimeMs > MAX_LIFETIME_MS) {
-      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid approval lifetime");
-    }
+  prepare(input: unknown) {
     const action = parseAction(input);
     const identity = this.identity();
     const id = randomUUID();
     const created = this.now();
-    const binding = digest(
-      this.repo.accountId,
-      identity,
-      action,
-      id,
-      created,
-      created + lifetimeMs,
-    );
+    const binding = digest(this.repo.accountId, identity, action, id, created, NO_EXPIRY);
     this.repo.db
       .transaction(() => {
         this.repo.db
@@ -193,18 +204,17 @@ export class ApprovalGate {
             canonical(action.payload),
             binding,
             created,
-            created + lifetimeMs,
+            NO_EXPIRY,
           );
         this.audit({ id, account_id: this.repo.accountId, action: action.action }, "prepared");
       })
       .immediate();
-    return { id, digest: binding, expiresAt: new Date(created + lifetimeMs).toISOString() };
+    return { id, digest: binding };
   }
 
   /** For a trusted local display only. Payloads are sensitive and untrusted. */
   review(id: string) {
     const row = this.find(id);
-    this.checkExpiry(row);
     const action = this.checked(row);
     return {
       id: row.id,
@@ -212,7 +222,6 @@ export class ApprovalGate {
       accountIdentity: row.account_identity,
       ...action,
       digest: row.digest,
-      expiresAt: new Date(row.expires_at_ms).toISOString(),
       state: row.state,
     };
   }
@@ -222,7 +231,6 @@ export class ApprovalGate {
     this.repo.db
       .transaction(() => {
         const row = this.find(id);
-        this.checkExpiry(row);
         this.checked(row);
         if (row.state !== "pending")
           throw new AppError(ERROR_CODES.CONFLICT, "Approval is no longer pending");
@@ -244,21 +252,7 @@ export class ApprovalGate {
     return this.repo.db
       .transaction(() => {
         const row = this.find(id);
-        this.checkExpiry(row);
-        const stored = this.checked(row);
-        const action = parseAction(expected);
-        if (
-          digest(
-            this.repo.accountId,
-            this.identity(),
-            action,
-            row.id,
-            row.created_at_ms,
-            row.expires_at_ms,
-          ) !== row.digest
-        ) {
-          throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Action does not match the approval");
-        }
+        const stored = this.checkAction(row, expected);
         if (row.state === "consumed")
           throw new AppError(ERROR_CODES.APPROVAL_REPLAYED, "Approval already consumed");
         if (row.state === "rejected")

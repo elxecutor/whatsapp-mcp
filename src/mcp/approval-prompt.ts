@@ -16,7 +16,7 @@ export async function promptApproval(
   const gate = new ApprovalGate(repository);
   const review = gate.review(id);
   if (review.state !== "pending") return "unchanged";
-  const result = await prompt(formatApprovalReview(review));
+  const result = await prompt(formatApprovalReview(review, repository));
   if (result.action === "accept" && result.content?.decision === "approve") {
     gate.decide(id, review.digest, "approve");
     return "approved";

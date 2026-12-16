@@ -113,6 +113,32 @@ function factoryFor(sockets: FakeSocket[], authStates: AuthenticationState[] = [
 }
 
 describe("WhatsAppLifecycle", () => {
+  test("dispatches a group mention with the exact participant metadata", async () => {
+    const { repo, dir } = await setup();
+    const sockets: FakeSocket[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+    });
+    try {
+      await lifecycle.start(true);
+      const socket = sockets[0] as FakeSocket;
+      socket.emit("connection.update", { connection: "open" });
+      expect(await lifecycle.sendMention("123@g.us", "@222 Test", "222@lid")).toBe("fixture-sent");
+      expect(socket.sent).toEqual([
+        {
+          jid: "123@g.us",
+          content: { text: "@222 Test", mentions: ["222@lid"], linkPreview: null },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
   test("rejects malformed event envelopes and continues ingesting valid events", async () => {
     const { repo, dir } = await setup();
     const sockets: FakeSocket[] = [];

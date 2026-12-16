@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ApprovalGate } from "../../src/core/approvals";
+import { MIGRATIONS } from "../../src/storage/migrations";
 import { WhatsAppRepository } from "../../src/storage/repository";
 
 function setup() {
@@ -110,7 +112,7 @@ describe("local approval gate", () => {
     }
   });
 
-  test("rejects expiration and rejection without spending an unapproved request", () => {
+  test("pending and approved requests remain usable, while rejected requests stay rejected", () => {
     const { db, gate, advance } = setup();
     try {
       const rejected = gate.prepare(action);
@@ -118,13 +120,16 @@ describe("local approval gate", () => {
       expect(() => gate.consume(rejected.id, action)).toThrow(
         expect.objectContaining({ code: "PERMISSION_DENIED" }),
       );
-      const expiring = gate.prepare(action, 1000);
-      gate.decide(expiring.id, expiring.digest, "approve");
-      advance(1000);
-      expect(() => gate.consume(expiring.id, action)).toThrow(
-        expect.objectContaining({ code: "APPROVAL_EXPIRED" }),
+      const pending = gate.prepare(action);
+      expect(pending).not.toHaveProperty("expiresAt");
+      advance(600_000);
+      expect(gate.review(pending.id)).not.toHaveProperty("expiresAt");
+      gate.decide(pending.id, pending.digest, "approve");
+      advance(600_000);
+      expect(gate.consume(pending.id, action)).toEqual(action);
+      expect(() => gate.consume(pending.id, action)).toThrow(
+        expect.objectContaining({ code: "APPROVAL_REPLAYED" }),
       );
-      expect(() => gate.prepare(action, 300001)).toThrow();
     } finally {
       db.close();
     }
@@ -171,7 +176,7 @@ describe("local approval gate", () => {
     }
   });
 
-  test("detects expiry tampering and refuses a second decision", () => {
+  test("detects binding tampering and refuses a second decision", () => {
     const { db, gate } = setup();
     try {
       const pending = gate.prepare(action);
@@ -186,6 +191,102 @@ describe("local approval gate", () => {
       expect(() => gate.decide(other.id, other.digest, "approve")).toThrow(
         expect.objectContaining({ code: "CONFLICT" }),
       );
+    } finally {
+      db.close();
+    }
+  });
+
+  test("upgrade preserves legacy bindings without reviving previously expired approvals", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec("PRAGMA foreign_keys=ON");
+      db.exec(
+        "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL)",
+      );
+      for (const migration of MIGRATIONS.filter((item) => item.version <= 13)) {
+        db.exec(migration.sql);
+        db.query("INSERT INTO schema_migrations VALUES(?,?,?)").run(
+          migration.version,
+          migration.name,
+          new Date().toISOString(),
+        );
+      }
+      const now = Date.now();
+      db.query(
+        "INSERT INTO accounts(account_id,me_jid,connection_state,connection_updated_at,created_at,updated_at) VALUES(?,?,'open',?,?,?)",
+      ).run("test-account", "123@s.whatsapp.net", "now", "now", "now");
+      const canonical = (value: unknown): string => {
+        if (value === null || typeof value !== "object") return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+        const obj = value as Record<string, unknown>;
+        return `{${Object.keys(obj)
+          .sort()
+          .map((key) => `${JSON.stringify(key)}:${canonical(obj[key])}`)
+          .join(",")}}`;
+      };
+      const insert = (id: string, state: string, expires: number) => {
+        const created = now - 300_000;
+        const digest = createHash("sha256")
+          .update(
+            canonical({
+              version: 1,
+              id,
+              created,
+              expires,
+              accountId: "test-account",
+              identity: "123@s.whatsapp.net",
+              action: action.action,
+              recipient: action.recipient,
+              payload: action.payload,
+            }),
+          )
+          .digest("hex");
+        db.query(`INSERT INTO action_approvals
+          (id,account_id,account_identity,action,recipient,payload_json,digest,state,created_at_ms,expires_at_ms)
+          VALUES(?,?,?,?,?,?,?,?,?,?)`).run(
+          id,
+          "test-account",
+          "123@s.whatsapp.net",
+          action.action,
+          action.recipient,
+          JSON.stringify(action.payload),
+          digest,
+          state,
+          created,
+          expires,
+        );
+        return digest;
+      };
+      insert("expired-pending", "pending", now - 10_000);
+      insert("expired-approved", "approved", now - 10_000);
+      const pendingDigest = insert("valid-pending", "pending", now + 60_000);
+      insert("valid-approved", "approved", now + 60_000);
+      insert("rejected", "rejected", now + 60_000);
+      insert("consumed", "consumed", now + 60_000);
+      const repo = new WhatsAppRepository(db, "test-account");
+      const gate = new ApprovalGate(repo, () => now + 120_000);
+      for (const id of ["expired-pending", "expired-approved", "rejected"]) {
+        expect(gate.review(id).state).toBe("rejected");
+        expect(() => gate.consume(id, action)).toThrow(
+          expect.objectContaining({ code: "PERMISSION_DENIED" }),
+        );
+        expect(() => gate.decide(id, gate.review(id).digest, "approve")).toThrow(
+          expect.objectContaining({ code: "CONFLICT" }),
+        );
+      }
+      expect(() => gate.consume("consumed", action)).toThrow(
+        expect.objectContaining({ code: "APPROVAL_REPLAYED" }),
+      );
+      gate.decide("valid-pending", pendingDigest, "approve");
+      expect(gate.consume("valid-pending", action)).toEqual(action);
+      expect(gate.consume("valid-approved", action)).toEqual(action);
+      expect(
+        db
+          .query(
+            "SELECT COUNT(*) AS count FROM action_approval_audit WHERE event='expired_on_upgrade'",
+          )
+          .get(),
+      ).toEqual({ count: 2 });
     } finally {
       db.close();
     }

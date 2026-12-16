@@ -6,6 +6,7 @@ import { errorResult } from "./results";
 
 const preparations: Record<string, string> = {
   planSendMessage: "message",
+  planMention: "mention",
   planReply: "reply",
   planForward: "forward",
   planEdit: "edit",

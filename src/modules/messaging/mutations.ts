@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { BufferJSON, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
+import {
+  BufferJSON,
+  type GroupMetadata,
+  type WAMessage,
+  type WAMessageKey,
+} from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { ApprovalGate } from "../../core/approvals";
 import { AppError, ERROR_CODES } from "../../core/errors";
@@ -8,6 +13,7 @@ import {
   deleteActionSchema,
   editActionSchema,
   forwardActionSchema,
+  mentionWireText,
   messageIdSchema,
   mutationActionSchema,
   reactionActionSchema,
@@ -16,8 +22,10 @@ import {
   recipientSchema,
   replyActionSchema,
   sendActionSchema,
+  sendMentionActionSchema,
   textSchema,
 } from "./action-schemas";
+import { inspectMentionTarget } from "./mentions";
 
 export {
   deleteActionSchema,
@@ -28,11 +36,18 @@ export {
   replyActionSchema,
   type SendAction,
   sendActionSchema,
+  sendMentionActionSchema,
 } from "./action-schemas";
 
 export interface TextSender {
   canSend(): boolean;
   sendText(recipient: string, text: string): Promise<string | undefined>;
+  sendMention?(
+    recipient: string,
+    wireText: string,
+    participant: string,
+  ): Promise<string | undefined>;
+  getGroupMetadata?(jid: string): Promise<GroupMetadata>;
   sendReply?(recipient: string, text: string, quoted: WAMessage): Promise<string | undefined>;
   forwardMessage?(recipient: string, source: WAMessage): Promise<string | undefined>;
   sendReaction?(recipient: string, key: WAMessageKey, text: string): Promise<string | undefined>;
@@ -67,6 +82,40 @@ export class MessagingMutations {
       action: parsed.data,
       instruction:
         "Use execute to request in-app approval, or approve through the local CLI; preparation does not send.",
+    };
+  }
+
+  async prepareMention(recipient: string, participant: string, text: string) {
+    // Validate all caller input, including the final wire-text size, before
+    // requesting group metadata or creating an approval.
+    const provisional = sendMentionActionSchema.safeParse({
+      action: "send_mention",
+      recipient,
+      payload: { groupSubject: "pending", participant, participantPhone: null, text },
+    });
+    if (!provisional.success)
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid group mention or message text");
+    const source = this.sender;
+    if (!source.getGroupMetadata || !source.sendMention)
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Group mention dispatch is unavailable");
+    const getGroupMetadata = source.getGroupMetadata.bind(source);
+    const target = await inspectMentionTarget(
+      this.repo,
+      { getGroupMetadata },
+      recipient,
+      participant,
+      Math.min(this.timeoutMs, 15_000),
+    );
+    const action = sendMentionActionSchema.parse({
+      action: "send_mention",
+      recipient,
+      payload: { ...target, participant, text },
+    });
+    return {
+      approval: this.gate.prepare(action),
+      action,
+      instruction:
+        "Review the group, tagged person and message in-app, or approve in the local CLI; preparation does not send.",
     };
   }
 
@@ -533,7 +582,7 @@ export class MessagingMutations {
 
   private outcome(
     id: string,
-    action: "send_message" | "reply" | "forward" | "reaction" | "edit" | "delete",
+    action: "send_message" | "send_mention" | "reply" | "forward" | "reaction" | "edit" | "delete",
     event:
       | "submitted"
       | "ambiguous"
@@ -553,9 +602,33 @@ export class MessagingMutations {
     const parsed = mutationActionSchema.safeParse(input);
     if (!parsed.success) throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid messaging action");
     if (!this.sender.canSend())
-      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+      throw new AppError(
+        ERROR_CODES.UNAVAILABLE,
+        "WhatsApp connection is not open; nothing was sent. Reconnect and retry only while the approval is still valid.",
+      );
     let source: WAMessage | undefined;
-    if (parsed.data.action === "reply") {
+    if (parsed.data.action === "send_mention") {
+      const sender = this.sender;
+      if (!sender.sendMention || !sender.getGroupMetadata)
+        throw new AppError(ERROR_CODES.UNAVAILABLE, "Group mention dispatch is unavailable");
+      const getGroupMetadata = sender.getGroupMetadata.bind(sender);
+      const target = await inspectMentionTarget(
+        this.repo,
+        { getGroupMetadata },
+        parsed.data.recipient,
+        parsed.data.payload.participant,
+        Math.min(this.timeoutMs, 15_000),
+      );
+      if (
+        target.groupSubject !== parsed.data.payload.groupSubject ||
+        target.participantPhone !== parsed.data.payload.participantPhone
+      ) {
+        throw new AppError(
+          ERROR_CODES.APPROVAL_MISMATCH,
+          "Group or tagged person changed since preparation",
+        );
+      }
+    } else if (parsed.data.action === "reply") {
       if (!this.sender.sendReply)
         throw new AppError(ERROR_CODES.UNAVAILABLE, "Reply dispatch is unavailable");
       const snapshot = this.sourceMessage(
@@ -674,7 +747,16 @@ export class MessagingMutations {
       let dispatch: Promise<Receipt>;
       const messageReceipt = (promise: Promise<string | undefined>): Promise<Receipt> =>
         promise.then((messageId) => ({ kind: "message", messageId }));
-      if (action.action === "reply") {
+      if (action.action === "send_mention") {
+        if (!this.sender.sendMention) throw new Error("Group mention dispatch unavailable");
+        dispatch = messageReceipt(
+          this.sender.sendMention(
+            action.recipient,
+            mentionWireText(action.payload.participant, action.payload.text),
+            action.payload.participant,
+          ),
+        );
+      } else if (action.action === "reply") {
         if (!this.sender.sendReply || !source) throw new Error("Reply dispatch unavailable");
         dispatch = messageReceipt(
           this.sender.sendReply(action.recipient, action.payload.text, source),

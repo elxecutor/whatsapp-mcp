@@ -16,9 +16,11 @@ The repository contains a project-local [`opencode.json`](../opencode.json):
     "servers": {
       "whatsapp": {
         "type": "local",
-        "command": ["bun", "run", "src/index.ts"],
+        "command": ["bun", "run", "src/service/frontend.ts"],
+        "cwd": ".",
         "environment": {
-          "LOG_LEVEL": "info"
+          "LOG_LEVEL": "info",
+          "HEX_CLI_TRANSCRIBE": "1"
         }
       }
     }
@@ -34,8 +36,14 @@ opencode mcp list
 ```
 
 The former `server_health` tool was invoked through OpenCode and returned
-`{"ok":true,...}`. If you use another directory, either set `cwd` to this
-repository or use an absolute script path.
+`{"ok":true,...}`. To use the shared frontend globally, set `cwd` to the
+absolute repository path in the global OpenCode config. A project config with
+the same server name overrides the global entry and must use the same settings.
+The shared-owner frontend has separate offline multi-client and prompt-routing
+tests. On 2026-12-10, OpenCode reported WhatsApp connected in both the project
+and home directories while multiple frontends shared one owner. Two simultaneous
+MCP clients independently reported the linked account `open`. These were
+read-only checks; no live mutation or live approval prompt was exercised.
 
 The current grouped API uses `health`, `chats`, `messages`, `contacts`,
 `groups`, `search`, `media`, `voice`, `status`, `prepare`, and `execute`.
@@ -63,9 +71,10 @@ the project working directory:
   "mcpServers": {
     "whatsapp": {
       "command": "bun",
-      "args": ["run", "/absolute/path/to/whatsapp-mcp/src/index.ts"],
+      "args": ["run", "/absolute/path/to/whatsapp-mcp/src/service/frontend.ts"],
       "env": {
         "LOG_LEVEL": "info",
+        "HEX_CLI_TRANSCRIBE": "1",
         "DATA_DIR": "/absolute/path/to/whatsapp-mcp/data"
       }
     }
@@ -89,17 +98,18 @@ project. Replace both paths with absolute paths on your machine:
 ```toml
 [mcp_servers.whatsapp]
 command = "bun"
-args = ["run", "/absolute/path/to/whatsapp-mcp/src/index.ts"]
+args = ["run", "/absolute/path/to/whatsapp-mcp/src/service/frontend.ts"]
 
 [mcp_servers.whatsapp.env]
 LOG_LEVEL = "info"
+HEX_CLI_TRANSCRIBE = "1"
 DATA_DIR = "/absolute/path/to/whatsapp-mcp/data"
 ```
 
-Ensure `bun` is on Codex's `PATH`, or use its absolute executable path. Stop
-the existing WhatsApp MCP connection owner before starting Codex: this server
-supports only one owner at a time. Within Codex, use `/mcp` to inspect the
-connection and try the read-only `health` tool. This example has **not**
+Ensure `bun` is on Codex's `PATH`, or use its absolute executable path, and
+ensure the effective settings match the other frontends sharing the account.
+Within Codex, use `/mcp` to inspect the connection and try the read-only
+`health` tool. This example has **not**
 been tested with Codex in this repository; do not treat it as verified client
 compatibility.
 
@@ -109,7 +119,7 @@ Other MCP clients generally need the executable and arguments, for example:
 
 ```text
 command: bun
-args:    run /absolute/path/to/whatsapp-mcp/src/index.ts
+args:    run /absolute/path/to/whatsapp-mcp/src/service/frontend.ts
 ```
 
 Client-specific configuration formats differ. No client other than OpenCode has
@@ -119,9 +129,10 @@ been verified, and direct ChatGPT Web compatibility is not claimed.
 
 - **No tools appear:** confirm Bun is on the client's `PATH` (or use the
   absolute Bun path) and the script path is absolute.
-- **Server exits immediately:** run `bun run src/index.ts` manually and check
-  stderr. Common causes are a bad `MAX_PAGE_SIZE` value or an
-  unwritable data directory.
+- **Server exits immediately:** check frontend stderr and the private
+  `data/owner.log`. Common causes include an invalid setting, an unwritable data
+  directory, another process holding the account lock, or a stale socket.
+  Never remove a lock or socket while an owner may still be running.
 - **`SQLite FTS5 unavailable`:** the Bun build lacks FTS5; this project requires
   it and will not start.
 - **Permission errors on data:** the server creates the data directory with mode
