@@ -61,11 +61,13 @@ describe("WhatsAppRepository", () => {
       { version: 10 },
       { version: 11 },
       { version: 12 },
+      { version: 13 },
       { version: 14 },
+      { version: 15 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 13,
+      n: 15,
     });
   });
 
@@ -80,6 +82,7 @@ describe("WhatsAppRepository", () => {
     );
     const db = repository.db;
     db.exec(`
+      DROP INDEX messages_account_time;
       DROP TABLE restored_account_quarantine;
       DROP TABLE semantic_embedding_models;
       DROP TRIGGER semantic_vectors_transcript_delete;
@@ -149,7 +152,9 @@ describe("WhatsAppRepository", () => {
   test("migration 10 rolls back partial provenance schema on failure and can retry", () => {
     const repository = createRepository();
     const db = repository.db;
-    db.exec("DROP TABLE restored_account_quarantine; DROP TABLE semantic_embedding_models");
+    db.exec(
+      "DROP INDEX messages_account_time; DROP TABLE restored_account_quarantine; DROP TABLE semantic_embedding_models",
+    );
     db.query("DELETE FROM schema_migrations WHERE version>=10").run();
     // Simulate an incompatible pre-existing object that makes migration 10 fail.
     db.exec("CREATE TABLE semantic_embedding_models (conflict TEXT)");
@@ -173,7 +178,7 @@ describe("WhatsAppRepository", () => {
     applyMigrations(db);
     expect(
       db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
-    ).toEqual({ version: 14 });
+    ).toEqual({ version: 15 });
     expect(
       db
         .query(

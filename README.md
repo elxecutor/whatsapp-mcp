@@ -22,15 +22,15 @@ Built with Bun, Baileys, and SQLite FTS5.
 
 ## Features
 
-- **Chats and search:** Browse synced chats, contacts, and messages. Search
-  message text and attachment metadata with SQLite FTS5, or opt in to local
-  semantic search.
-- **Approved actions:** Send and manage messages, update groups and chats, or
-  publish statuses after reviewing the exact request.
+- **Chats and search:** Browse synced chats, contacts, and messages, including
+  cross-chat date ranges. Search message text and attachment metadata with
+  SQLite FTS5, or opt in to local semantic search.
+- **Approved actions:** Send and manage messages, mention a group member, update
+  groups and chats, or publish statuses after reviewing the exact request.
 - **Media and voice:** Download supported originals, extract text from common
   documents, and transcribe voice notes with an optional local backend.
-- **Local operation:** Run one client over stdio and back up the database and
-  media separately.
+- **Local operation:** Share one WhatsApp connection across local MCP clients
+  and back up the database and media separately.
 
 See the [capability matrix](docs/capabilities.md) for operation limits and
 verification. Synced history can be incomplete, and cached statuses cover only
@@ -41,8 +41,8 @@ unsupported.
 
 **Requirements:** [Bun](https://bun.sh/) 1.4.5+, Git to clone the repo, and
 internet access to WhatsApp for a live session. Linux x86_64 is the verified
-platform. Voice transcription additionally requires FFmpeg and a
-[local backend](#configuration).
+platform. Shared mode uses a Unix socket. Voice transcription additionally
+requires FFmpeg and a [local backend](#configuration).
 
 1. **Install from source** in a terminal with access to the repository:
 
@@ -92,9 +92,13 @@ individual tool names are no longer exposed.
 
 ### Browse and search
 
-- **Messages:** `messages` with `action: "list"` lists synced messages for the
-  supplied chat ID (`jid`). Pass `nextCursor` as `cursor` with the same chat ID
-  for the next page.
+- **Messages:** `messages` with `action: "range"` lists across chats without a
+  search term. Supply `fromMs`, `toMs`, or both as inclusive Unix epoch
+  milliseconds. For the last 24 hours, use the current timestamp and subtract
+  `86400000` for the lower bound. Optionally pass an exact chat ID as `jid`.
+  Results are newest first and exclude statuses, deleted records, and records
+  without timestamps. Pass `nextCursor` as `cursor` with the same filters for
+  the next page.
 - **Read limits:** Message JSON over 8 KiB is omitted and flagged
   `contentTruncated`. List pages also cap combined message JSON at 64 KiB;
   retrieve content omitted only by that page budget with `messages` / `get`.
@@ -102,8 +106,7 @@ individual tool names are no longer exposed.
   `contentRedacted`. Cached `PENDING` can be stale; message reads do not expose
   separate cached receipts. Check WhatsApp before resending.
 - **Search:** `search` / `messages` matches literal phrases in eligible direct
-  text, with chat, observed contact, inclusive UTC millisecond date bounds, and
-  chat-level unread filters.
+  text, with chat, observed contact, date, and chat-level unread filters.
   `attachments` searches filenames and captions, and `conversations` searches
   synced names and IDs. Unsynced, view-once, and explicitly disappearing
   messages are outside the searchable scope.
@@ -147,15 +150,33 @@ actions return the transcript for the MCP client to process.
    bun run cli -- approve <request-id>
    ```
 
-Approvals do not expire and are single-use, bound to the account and exact
-request. Use a client that actually presents the prompt to you. If execution returns
+Approvals are single-use, bound to the account and exact
+request. Use a client that actually presents the prompt to you. If the
+connection is unavailable and execution reports that nothing was sent, the
+same approval remains usable. If execution returns
 `AMBIGUOUS_SEND`, the approval is spent; check WhatsApp before preparing a new
 action. The server never retries ambiguous sends automatically.
-Requests already expired at upgrade remain unusable. Pending and approved
-requests remain usable indefinitely, so protect local data and review old
-actions carefully.
+Requests that had already expired when upgrading remain unusable. Pending and
+approved requests do not expire, so protect local data and review the action
+carefully, even when it was prepared long ago.
 
-Replies, forwards, edits, and deletions use
+The review uses a synced group name or saved contact name when available. For
+unsaved contacts it can show the observed phone number and `~`-prefixed profile
+name, including a profile name from a recent direct message. Missing or
+ambiguous mappings are not guessed. Display names can be stale or self-selected
+and never change the actual dispatch ID. Chat and contact reads show the
+selected name and its source.
+
+To tag one person in a group, call `groups` with `action: "members"` first,
+then use `prepare` with
+`{"action":"mention","input":{"recipient":"<group ID>","participant":"<observed member ID>","text":"..."}}`.
+Use the member ID in the group's current addressing mode. The tool puts the
+mention at the start of the text, shows the group and tagged member in the
+approval, and checks membership again before dispatch. Only one member per
+plain-text message is supported; appearance was confirmed in a live test,
+while recipient notification and delivery remain unverified.
+
+Other actions have narrower scope: replies, forwards, edits, and deletions use
 supported plain-text snapshots; edits must target your own message within
 15 minutes. `delete` needs explicit `local` or `everyone` scope. Local group
 deletion is unsupported; `everyone` applies to your own messages and has a
@@ -165,12 +186,18 @@ message reference. `muteChat` takes a future end time in epoch milliseconds
 
 ## Account maintenance
 
-The MCP client launches `bun run src/index.ts`. The server speaks MCP over
-stdio, reserves stdout for protocol messages, and logs to stderr. Only one
-process can own the WhatsApp connection at a time.
+The MCP client launches `bun run src/service/frontend.ts` for shared mode. The
+first frontend starts a connection owner through a private Unix socket. Clients
+get separate MCP sessions and approval prompts and must use matching effective
+configuration. The owner shuts down 60 seconds after the last frontend
+disconnects and writes redacted metadata to `data/owner.log` by default.
+For exclusive single-client mode, configure the client to run
+`bun run src/index.ts`. The entrypoints speak MCP over stdio with protocol-only
+stdout. Exclusive mode cannot run alongside a shared owner.
 
-Stop the MCP client before linking, unlinking, or backing up. Run maintenance
-commands with the same data directory and account as the client.
+Before linking, unlinking, or backing up, stop the exclusive client or
+disconnect all shared frontends and let the owner shut down. Run maintenance
+commands with the same data directory and account as your MCP client.
 
 ```sh
 bun run cli -- status
@@ -296,10 +323,11 @@ contain sensitive payloads.
 - **No linked account or no chats:** Check `bun run cli -- status` and the MCP
   `connection` tool. Verify the CLI and client use the same `DATA_DIR` and
   `ACCOUNT_ID`. An open connection can still have partial history.
-- **Owner startup fails:** Check client stderr. After a crash, stop all clients
-  and prevent new starts. Only remove `connection.lock` from the configured
-  data directory after independently confirming that no owner process remains.
-  A PID alone is insufficient; leave the file in place if ownership is uncertain.
+- **Owner startup fails:** Check client stderr and `data/owner.log`. After a
+  crash, stop all clients and prevent new starts. Only remove an exact
+  `connection.lock` or `owner-<hash>.sock` after independently confirming that
+  no owner or socket listener remains. A PID alone is insufficient; leave the
+  files in place if ownership is uncertain.
 - **SQLite FTS5 unavailable:** Run `bun run scripts/check-runtime.ts` to check
   the Bun runtime and SQLite build.
 

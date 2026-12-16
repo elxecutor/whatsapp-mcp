@@ -31,8 +31,10 @@ test("MCP client receives an in-app approval request for the exact action", asyn
   let choice: "accept" | "decline" | "cancel" | "unchecked" = "decline";
   client.setRequestHandler(ElicitRequestSchema, async (request) => {
     prompted = true;
-    expect(request.params.message).toContain("456@s.whatsapp.net");
+    expect(request.params.message).toContain("To: +456");
+    expect(request.params.message).not.toContain("456@s.whatsapp.net");
     expect(request.params.message).toContain("fixture");
+    expect(request.params.message).not.toContain("Expires:");
     if (choice === "unchecked") return { action: "accept", content: { decision: "decline" } };
     if (choice === "accept") return { action: "accept", content: { decision: "approve" } };
     return { action: choice };
@@ -46,6 +48,18 @@ test("MCP client receives an in-app approval request for the exact action", asyn
   });
   try {
     await client.connect(transport);
+    const mismatched = gate.prepare(action);
+    const mismatchResult = await client.callTool({
+      name: "execute",
+      arguments: {
+        approvalId: mismatched.id,
+        action: { ...action, payload: { text: "changed" } },
+      },
+    });
+    expect(mismatchResult.isError).toBe(true);
+    expect(JSON.stringify(mismatchResult)).toContain("APPROVAL_MISMATCH");
+    expect(prompted).toBe(false);
+    expect(gate.review(mismatched.id).state).toBe("pending");
     for (const [selection, expected] of [
       ["decline", "rejected"],
       ["cancel", "cancelled"],

@@ -1,5 +1,125 @@
 # Milestone ledger
 
+## Group mentions — in progress (2026-12-12)
+
+Plan: prepare a single-member group mention using observed group metadata,
+bind its exact group, member, observed phone mapping and text to a trusted
+approval, test it offline, then perform the requested live test only after
+approval. The pinned Baileys 7.1.1 `mentions` field produces
+`contextInfo.mentionedJid` in an offline encoding fixture. `prepare` action
+`mention` validates the member against the group's current addressing mode
+and rechecks the group subject and observed phone mapping before dispatch.
+The approval review uses readable names and a phone-number qualifier; no
+internal IDs appear in its ordinary identity fields. Dispatch spends approval
+once and never retries an ambiguous result.
+
+Offline unit tests cover exact payload binding, missing or changed membership,
+unknown addressing mode, ambiguous sends and replay. An in-memory MCP client
+fixture checks the approval prompt, a tampered participant, decline, dispatch
+and replay. A lifecycle fixture checks the adapter call. `bun run test:offline`
+passed 281 tests with 2 skipped; `bun run typecheck` and `bun run smoke:mcp`
+passed; `bun run lint` passed. Preparation alone never sends.
+
+On 2026-12-12, after permission to restart the shared owner and a separate
+trusted approval, one mention test was submitted to the user-selected group
+member. The audit recorded prepared, approved, consumed, submitted, in that
+order. The locally cached outgoing message contains exactly that member in
+`contextInfo.mentionedJid`. The user confirmed the tag appeared correctly for
+the selected person. Its cached status was pending when checked; recipient
+notification and delivery remain unverified. It was not retried.
+
+## Send approval review and recipient names — in progress (2026-12-11)
+
+Plan: investigate approval and dispatch without sending, improve the human
+review, and test the exact-action gate and synced name selection offline.
+The in-app and CLI reviews show readable content, the saved contact name,
+unverified profile name, group name, or an observed phone number. At the user's
+request, internal WhatsApp and linked-account IDs no longer appear in the normal
+review. Unknown identities are labelled as such; names may be duplicated or
+stale. The exact account and recipient remain bound internally. Unicode text
+remains readable while control and bidirectional characters are escaped.
+Contact and chat reads use the same bounded, account-scoped lookup; only
+explicitly observed, unambiguous aliases are used.
+For a direct chat with no contact profile, a bounded scan of recent cached
+incoming messages can supply an unverified sender profile name.
+
+On 2026-12-11, read-only inspection found that an explicitly linked saved
+contact's phone record and LID record displayed different names: the latter's
+masked-number placeholder hid the saved name. Name resolution now prefers a
+real saved name over such placeholders, follows only unambiguous recorded
+identity mappings, and displays unsaved profiles with a `~` prefix in approvals,
+contact reads and chat reads. Synced names and profiles may still be stale, and
+duplicate saved names must not be used to guess a recipient.
+After this correction, `bun run test:offline` passed 271 tests with 2 skipped;
+typecheck, lint and MCP smoke also passed. The shared owner was restarted, and
+read-only MCP checks confirmed the linked saved-contact records now show their
+saved names. The unsaved-profile presentation was verified with offline fixtures;
+current profile names still depend on WhatsApp sync.
+
+The user subsequently requested both the number and `~` profile name for
+unsaved contacts. Approval reviews now show both when the number is directly
+observed or unambiguously linked. Missing or conflicting mappings are labelled
+unavailable; saved contacts still use their saved names.
+`bun run test:offline` passed 272 tests with 2 skipped; typecheck, lint and
+MCP smoke passed. The owner was restarted and the read-only connection check
+reported `open`. The updated display was verified offline; no message was sent.
+
+An execution is now checked against the prepared action before prompting, then
+checked again when consuming approval. The unavailable-connection error states
+that dispatch did not occur. Offline MCP fixtures cover mismatch before prompt,
+disconnection, one approved fake dispatch and replay rejection. These tests do
+not verify WhatsApp delivery or a live send after this change. The cause of an
+earlier approved but unconsumed request is not established by the audit alone.
+`bun run test:offline` passed 265 tests with 2 skipped; `bun run typecheck`,
+`bun run lint` and `bun run smoke:mcp` passed. With the user's permission the
+shared owner was restarted, both OpenCode clients reconnected, and a read-only
+connection check reported `open`. A read-only lookup of the user's example
+group returned a synced group name. No live message was sent during this work,
+and the updated approval form has not yet been verified in the OpenCode UI.
+After the subsequent change to hide IDs, `bun run test:offline` passed 267 tests
+with 2 skipped; `bun run typecheck`, `bun run lint`, and `bun run smoke:mcp`
+passed. The shared owner was restarted and a read-only connection check reported
+`open`. The final prompt layout has not yet been confirmed in the OpenCode UI.
+For the user's previously sent example, a matching cached message remained
+`PENDING` despite separate stored delivery and read receipts. Message reads do
+not yet expose those receipts; the cached status alone cannot establish failure.
+
+## Cross-chat message date range — in progress (2026-12-10)
+
+Added the read-only `messages` action `range` for cross-chat date-only listing,
+with inclusive epoch-millisecond bounds, optional exact chat filter, chronological
+cursor pagination and existing redaction, size bounds and sync warnings.
+Status updates, tombstones and rows without timestamps are excluded; other
+non-text records may be returned. Migration 13 adds an account/time index.
+Offline unit and MCP tests cover boundaries, ties, cursor binding, upgrades,
+redaction and existing reads. On 2026-12-10, the running OpenCode MCP returned
+two successive read-only range pages of two records each from the linked local
+account, with a cursor and `partial: true`; its connection status was `open`.
+No read receipts or WhatsApp mutations were requested.
+
+## Concurrent local clients — in progress (2026-12-10)
+
+The user requested simultaneous sessions after the original single-client
+Milestone 8 scope was verified. A local Unix-socket owner and stdio frontends
+now share one WhatsApp lifecycle and repository while keeping a separate MCP
+server, capabilities and approval-prompt channel per client. The existing
+exclusive WhatsApp lock remains in force. The socket is inside the private data
+directory, uses mode `0600`, and is not automatically removed when already
+present. The owner exits 60 seconds after its last frontend disconnects.
+
+Offline `tests/integration/shared-owner.test.ts` checks automatic concurrent
+startup, duplicate-owner rejection, concurrent MCP tool calls, approval prompt
+isolation and one client continuing after another disconnects.
+`tests/integration/local-socket.test.ts` checks permissions and path rejection.
+On 2026-12-10, OpenCode reported WhatsApp connected in both the project and home
+directories while multiple frontend processes shared one owner. Two simultaneous
+MCP clients independently queried connection status and both reported `open`.
+These were read-only checks; live approval and dispatch through the shared owner
+remain unverified, and no live mutations were performed.
+
+The older Milestone 8 single-client notes below describe the scope selected at
+that time and are superseded for local multi-client operation by this section.
+
 Status values: **not started**, **in progress**, **blocked**, **verified**.
 A milestone is verified only when its gate is met on the stated runtime. Live
 WhatsApp gates remain pending until an authorized secondary account exists.
@@ -1504,3 +1624,15 @@ tested. The user subsequently authorized publication.
   unverified capabilities, reliability/security, single-owner operation and
   unofficial-integration account risk. The user subsequently explicitly
   authorized publishing; this record does not itself establish publication.
+
+### Approval lifetime update
+
+- Issue #13 removes approval deadlines while retaining trusted review,
+  exact-action binding and single-use consumption. Migration 14 rejects
+  pending or approved legacy requests already expired at upgrade; other
+  legacy requests retain their original digest binding without a deadline.
+  Approval responses and review prompts no longer display expiry.
+- Offline regression: `bun run test:offline` passed (282 passed, 2 skipped);
+  `bun run typecheck` and `bun run smoke:mcp` passed. No live send was performed
+  for this change. Pending and approved requests remain usable indefinitely;
+  raw database restores can still revive previously consumed approvals.

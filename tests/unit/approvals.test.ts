@@ -112,7 +112,7 @@ describe("local approval gate", () => {
     }
   });
 
-  test("pending and approved requests do not expire and rejected requests stay rejected", () => {
+  test("pending and approved requests remain usable, while rejected requests stay rejected", () => {
     const { db, gate, advance } = setup();
     try {
       const rejected = gate.prepare(action);
@@ -176,7 +176,7 @@ describe("local approval gate", () => {
     }
   });
 
-  test("detects expiry tampering and refuses a second decision", () => {
+  test("detects binding tampering and refuses a second decision", () => {
     const { db, gate } = setup();
     try {
       const pending = gate.prepare(action);
@@ -196,14 +196,14 @@ describe("local approval gate", () => {
     }
   });
 
-  test("migration preserves live legacy approvals but never revives expired requests", () => {
+  test("upgrade preserves legacy bindings without reviving previously expired approvals", () => {
     const db = new Database(":memory:");
     try {
       db.exec("PRAGMA foreign_keys=ON");
       db.exec(
         "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL)",
       );
-      for (const migration of MIGRATIONS.filter((item) => item.version <= 12)) {
+      for (const migration of MIGRATIONS.filter((item) => item.version <= 13)) {
         db.exec(migration.sql);
         db.query("INSERT INTO schema_migrations VALUES(?,?,?)").run(
           migration.version,
@@ -259,14 +259,12 @@ describe("local approval gate", () => {
       };
       insert("expired-pending", "pending", now - 10_000);
       insert("expired-approved", "approved", now - 10_000);
-      const digest = insert("valid-pending", "pending", now + 60_000);
+      const pendingDigest = insert("valid-pending", "pending", now + 60_000);
       insert("valid-approved", "approved", now + 60_000);
       insert("rejected", "rejected", now + 60_000);
       insert("consumed", "consumed", now + 60_000);
-      const gate = new ApprovalGate(
-        new WhatsAppRepository(db, "test-account"),
-        () => now + 120_000,
-      );
+      const repo = new WhatsAppRepository(db, "test-account");
+      const gate = new ApprovalGate(repo, () => now + 120_000);
       for (const id of ["expired-pending", "expired-approved", "rejected"]) {
         expect(gate.review(id).state).toBe("rejected");
         expect(() => gate.consume(id, action)).toThrow(
@@ -279,7 +277,7 @@ describe("local approval gate", () => {
       expect(() => gate.consume("consumed", action)).toThrow(
         expect.objectContaining({ code: "APPROVAL_REPLAYED" }),
       );
-      gate.decide("valid-pending", digest, "approve");
+      gate.decide("valid-pending", pendingDigest, "approve");
       expect(gate.consume("valid-pending", action)).toEqual(action);
       expect(gate.consume("valid-approved", action)).toEqual(action);
       expect(

@@ -4,7 +4,8 @@
     "servers": {
       "whatsapp": {
         "type": "local",
-        "command": ["bun", "run", "src/index.ts"],
+        "command": ["bun", "run", "src/service/frontend.ts"],
+        "cwd": ".",
         "environment": {
           "LOG_LEVEL": "info",
           "HEX_CLI_TRANSCRIBE": "1"

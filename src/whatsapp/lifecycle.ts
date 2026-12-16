@@ -449,6 +449,23 @@ export class WhatsAppLifecycle {
     return sent?.key.id ?? undefined;
   }
 
+  /** Send a single explicitly approved group mention; never expand to mention-all. */
+  async sendMention(
+    recipient: string,
+    wireText: string,
+    participant: string,
+  ): Promise<string | undefined> {
+    if (this.#options.repository.getConnectionState() !== "open" || !this.#socket?.sendMessage) {
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "WhatsApp connection is not open");
+    }
+    const sent = await this.#socket.sendMessage(recipient, {
+      text: wireText,
+      mentions: [participant],
+      linkPreview: null,
+    });
+    return sent?.key.id ?? undefined;
+  }
+
   /** Sends only already validated bytes supplied by the media mutation service. */
   async sendMedia(
     recipient: string,
