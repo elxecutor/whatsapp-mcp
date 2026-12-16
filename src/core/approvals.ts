@@ -3,11 +3,13 @@ import { z } from "zod";
 import type { WhatsAppRepository } from "../storage/repository";
 import { AppError, ERROR_CODES } from "./errors";
 
-// Preserve the legacy digest format, using a sentinel for new requests.
+// The legacy column remains in the digest so existing approvals stay verifiable.
+// Negative one marks new approvals that never had a deadline.
 const NO_EXPIRY = -1;
 const MAX_PAYLOAD_BYTES = 32_768;
 const actionSchema = z.enum([
   "send_message",
+  "send_mention",
   "send_media",
   "send_audio",
   "publish_status",
@@ -148,6 +150,30 @@ export class ApprovalGate {
     return action;
   }
 
+  private checkAction(row: Row, expected: unknown): ApprovalAction {
+    const stored = this.checked(row);
+    const action = parseAction(expected);
+    if (
+      digest(
+        this.repo.accountId,
+        this.identity(),
+        action,
+        row.id,
+        row.created_at_ms,
+        row.expires_at_ms,
+      ) !== row.digest
+    ) {
+      throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Action does not match the approval");
+    }
+    return stored;
+  }
+
+  /** Fail before prompting when the proposed execution is not the reviewed action. */
+  assertMatches(id: string, expected: unknown): void {
+    const row = this.find(id);
+    this.checkAction(row, expected);
+  }
+
   private audit(row: Pick<Row, "id" | "account_id" | "action">, event: string): void {
     this.repo.db
       .query(
@@ -226,20 +252,7 @@ export class ApprovalGate {
     return this.repo.db
       .transaction(() => {
         const row = this.find(id);
-        const stored = this.checked(row);
-        const action = parseAction(expected);
-        if (
-          digest(
-            this.repo.accountId,
-            this.identity(),
-            action,
-            row.id,
-            row.created_at_ms,
-            row.expires_at_ms,
-          ) !== row.digest
-        ) {
-          throw new AppError(ERROR_CODES.APPROVAL_MISMATCH, "Action does not match the approval");
-        }
+        const stored = this.checkAction(row, expected);
         if (row.state === "consumed")
           throw new AppError(ERROR_CODES.APPROVAL_REPLAYED, "Approval already consumed");
         if (row.state === "rejected")

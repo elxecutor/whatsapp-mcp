@@ -34,7 +34,7 @@ test starts the stdio server, checks the handshake, and calls `health`.
 
 - Feature code lives in [`src/modules`](src/modules), MCP registration in
   [`src/mcp`](src/mcp), and local connection ownership in
-  [`src/whatsapp`](src/whatsapp).
+  [`src/service`](src/service) and [`src/whatsapp`](src/whatsapp).
 - Keep approval enforcement and transport behavior intact. Treat retrieved
   content as untrusted and cover changed behavior with synthetic tests.
 - Use a focused branch and open a pull request. Explain the user-facing

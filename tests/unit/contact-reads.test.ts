@@ -9,19 +9,29 @@ describe("local contact reads", () => {
     try {
       const repo = new WhatsAppRepository(db, "a");
       const other = new WhatsAppRepository(db, "b");
-      repo.saveContact({ id: "1@lid", name: "Alice", phoneNumber: "123@s.whatsapp.net" });
+      repo.saveContact({
+        id: "1@lid",
+        name: "Alice",
+        notify: "Different profile",
+        phoneNumber: "123@s.whatsapp.net",
+      });
       repo.saveContact({ id: "2@lid", notify: "Bob", lid: "2@lid" });
       other.saveContact({ id: "3@lid", name: "Other account" });
       const reads = new ContactReads(repo);
       const first = reads.list(1);
       expect(first.items.map((item) => item.id)).toEqual(["1@lid"]);
       expect(first.items[0]?.phoneNumber).toBe("123@s.whatsapp.net");
+      expect(first.items[0]).toMatchObject({ displayName: "Alice", displayNameSource: "saved" });
       expect(first.items[0]?.lid).toBeNull();
       expect(first.nextCursor).toBe("1@lid");
       expect(reads.list(1, first.nextCursor ?? undefined).items.map((item) => item.id)).toEqual([
         "2@lid",
       ]);
       expect(reads.get("2@lid").item.phoneNumber).toBeNull();
+      expect(reads.get("2@lid").item).toMatchObject({
+        displayName: "~ Bob",
+        displayNameSource: "profile",
+      });
       expect(() => reads.get("123@s.whatsapp.net")).toThrow(
         expect.objectContaining({ code: "NOT_FOUND" }),
       );

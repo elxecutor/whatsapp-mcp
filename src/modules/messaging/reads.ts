@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { AppError, ERROR_CODES } from "../../core/errors";
 import { redactSensitiveMessageFields } from "../../core/sensitive-message";
+import { formatDisplayName, resolveDisplayName } from "../../storage/display-names";
 import type { WhatsAppRepository } from "../../storage/repository";
 
 type Chat = {
@@ -28,6 +30,7 @@ export const MAX_MESSAGE_JSON_BYTES = 8 * 1024;
 export const MAX_PAGE_MESSAGE_JSON_BYTES = 64 * 1024;
 const MAX_IDENTIFIER_BYTES = 255;
 const MAX_COVERAGE_ROWS = 32;
+const MAX_TIMESTAMP_MS = 8_640_000_000_000_000;
 const MESSAGE_COLUMNS = `
   CASE WHEN length(CAST(chat_jid AS BLOB))<=${MAX_IDENTIFIER_BYTES} THEN chat_jid END AS chat_jid,
   CASE WHEN length(CAST(message_id AS BLOB))<=${MAX_IDENTIFIER_BYTES} THEN message_id END AS message_id,
@@ -42,6 +45,107 @@ const CHAT_COLUMNS = `
   CASE WHEN length(CAST(name AS BLOB))>2048 THEN 1 ELSE 0 END AS name_omitted,
   archived,unread_count,last_message_timestamp
 `;
+
+interface MessageRange {
+  readonly fromMs?: number | undefined;
+  readonly toMs?: number | undefined;
+  readonly jid?: string | undefined;
+  readonly limit: number;
+  readonly cursor?: string | undefined;
+}
+
+type RangeCursor = {
+  timestampMs: number;
+  chatId: string;
+  messageId: string;
+  participantId: string;
+};
+
+function rangeBinding(accountId: string, input: MessageRange): Buffer {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([accountId, input.fromMs ?? null, input.toMs ?? null, input.jid ?? null]),
+    )
+    .digest();
+}
+
+/** Binary framing keeps even identifiers containing JSON control characters bounded. */
+function encodeRangeCursor(accountId: string, input: MessageRange, cursor: RangeCursor): string {
+  const parts = [cursor.chatId, cursor.messageId, cursor.participantId].map((part) =>
+    Buffer.from(part, "utf8"),
+  );
+  if (
+    !cursor.chatId ||
+    !cursor.messageId ||
+    parts.some((part) => part.length > MAX_IDENTIFIER_BYTES) ||
+    !Number.isSafeInteger(cursor.timestampMs) ||
+    cursor.timestampMs < 0 ||
+    cursor.timestampMs > MAX_TIMESTAMP_MS
+  ) {
+    throw new AppError(ERROR_CODES.UNSUPPORTED, "Stored message cannot be paginated safely");
+  }
+  const data = Buffer.alloc(1 + 32 + 8 + 3 + parts.reduce((sum, part) => sum + part.length, 0));
+  data[0] = 1;
+  rangeBinding(accountId, input).copy(data, 1);
+  data.writeBigUInt64BE(BigInt(cursor.timestampMs), 33);
+  let offset = 41;
+  for (const part of parts) {
+    data.writeUInt8(part.length, offset++);
+    part.copy(data, offset);
+    offset += part.length;
+  }
+  return data.toString("base64url");
+}
+
+function decodeRangeCursor(
+  cursor: string | undefined,
+  accountId: string,
+  input: MessageRange,
+): RangeCursor | undefined {
+  if (cursor === undefined) return undefined;
+  try {
+    if (!cursor || Buffer.byteLength(cursor, "utf8") > 2048) throw new Error();
+    const data = Buffer.from(cursor, "base64url");
+    if (
+      data.length < 44 ||
+      data.toString("base64url") !== cursor ||
+      data[0] !== 1 ||
+      !data.subarray(1, 33).equals(rangeBinding(accountId, input))
+    ) {
+      throw new Error();
+    }
+    const timestamp = data.readBigUInt64BE(33);
+    if (timestamp > BigInt(MAX_TIMESTAMP_MS)) throw new Error();
+    const timestampMs = Number(timestamp);
+    if (
+      (input.fromMs !== undefined && timestampMs < input.fromMs) ||
+      (input.toMs !== undefined && timestampMs > input.toMs)
+    )
+      throw new Error();
+    let offset = 41;
+    const parts: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      if (offset >= data.length) throw new Error();
+      const length = data.readUInt8(offset++);
+      if (offset + length > data.length) throw new Error();
+      const bytes = data.subarray(offset, offset + length);
+      const part = bytes.toString("utf8");
+      if (!Buffer.from(part, "utf8").equals(bytes)) throw new Error();
+      parts.push(part);
+      offset += length;
+    }
+    if (offset !== data.length || !parts[0] || !parts[1] || parts[2] === undefined)
+      throw new Error();
+    return {
+      timestampMs,
+      chatId: parts[0],
+      messageId: parts[1],
+      participantId: parts[2],
+    };
+  } catch {
+    throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid message range cursor");
+  }
+}
 
 /** Reads only already-synced records; never sends read receipts. */
 export class MessagingReads {
@@ -163,6 +267,105 @@ export class MessagingReads {
     };
   }
 
+  /** List locally cached non-deleted chat records, newest first, without a text query. */
+  listRange(input: MessageRange) {
+    this.checkLimit(input.limit);
+    this.checkInput(input.jid, MAX_IDENTIFIER_BYTES);
+    if (
+      (input.fromMs === undefined && input.toMs === undefined) ||
+      (input.jid !== undefined && !input.jid) ||
+      [input.fromMs, input.toMs].some(
+        (value) =>
+          value !== undefined &&
+          (!Number.isSafeInteger(value) || value < 0 || value > MAX_TIMESTAMP_MS),
+      ) ||
+      (input.fromMs !== undefined && input.toMs !== undefined && input.fromMs > input.toMs)
+    ) {
+      throw new AppError(ERROR_CODES.INVALID_INPUT, "Invalid message date range");
+    }
+    const after = decodeRangeCursor(input.cursor, this.repo.accountId, input);
+    const rows = this.repo.db
+      .query(
+        `WITH selected AS MATERIALIZED (
+           SELECT ${MESSAGE_COLUMNS} FROM messages AS m
+           WHERE m.account_id=? AND m.timestamp_ms IS NOT NULL
+             AND m.timestamp_ms>=? AND m.timestamp_ms<=?
+             AND m.tombstone_scope IS NULL AND m.chat_jid<>'status@broadcast'
+             AND (? IS NULL OR m.chat_jid=?)
+             AND (? IS NULL OR m.timestamp_ms<? OR
+               (m.timestamp_ms=? AND (m.chat_jid>? OR
+                 (m.chat_jid=? AND (m.message_id>? OR
+                   (m.message_id=? AND m.participant_jid>?))))))
+           ORDER BY m.timestamp_ms DESC,m.chat_jid,m.message_id,m.participant_jid
+           LIMIT ?
+         )
+         SELECT selected.*,
+           CASE WHEN length(CAST(COALESCE(NULLIF(c.name,''),NULLIF(ct.name,''),NULLIF(ct.notify,'')) AS BLOB))<=2048
+             THEN COALESCE(NULLIF(c.name,''),NULLIF(ct.name,''),NULLIF(ct.notify,'')) END AS chat_name,
+           CASE WHEN length(CAST(COALESCE(NULLIF(c.name,''),NULLIF(ct.name,''),NULLIF(ct.notify,'')) AS BLOB))>2048
+             THEN 1 ELSE 0 END AS chat_name_omitted
+         FROM selected
+         LEFT JOIN chats AS c ON c.account_id=? AND c.jid=selected.chat_jid
+         LEFT JOIN contacts AS ct ON ct.account_id=? AND ct.jid=selected.chat_jid
+         ORDER BY selected.timestamp_ms DESC,selected.chat_jid,selected.message_id,selected.participant_jid`,
+      )
+      .all(
+        this.repo.accountId,
+        input.fromMs ?? 0,
+        input.toMs ?? MAX_TIMESTAMP_MS,
+        input.jid ?? null,
+        input.jid ?? null,
+        after?.timestampMs ?? null,
+        after?.timestampMs ?? null,
+        after?.timestampMs ?? null,
+        after?.chatId ?? "",
+        after?.chatId ?? "",
+        after?.messageId ?? "",
+        after?.messageId ?? "",
+        after?.participantId ?? "",
+        input.limit + 1,
+        this.repo.accountId,
+        this.repo.accountId,
+      ) as Array<Message & { chat_name: string | null; chat_name_omitted: number }>;
+    const page = rows.slice(0, input.limit);
+    const budget = { remaining: MAX_PAGE_MESSAGE_JSON_BYTES };
+    const items = page.map((row) => {
+      const display =
+        row.chat_jid === null ? null : resolveDisplayName(this.repo, row.chat_jid, row.chat_name);
+      return {
+        ...this.message(row, budget),
+        chatName: formatDisplayName(display) ?? row.chat_name,
+        chatNameSource: display?.source ?? null,
+        chatNameTruncated: row.chat_name_omitted === 1,
+      };
+    });
+    const truncatedCount = items.filter((item) => item.contentTruncated).length;
+    const last = page.at(-1);
+    return {
+      items,
+      nextCursor:
+        rows.length > input.limit &&
+        last?.timestamp_ms !== null &&
+        last?.timestamp_ms !== undefined &&
+        last.chat_jid !== null &&
+        last.message_id !== null &&
+        last.participant_jid !== null
+          ? encodeRangeCursor(this.repo.accountId, input, {
+              timestampMs: last.timestamp_ms,
+              chatId: last.chat_jid,
+              messageId: last.message_id,
+              participantId: last.participant_jid,
+            })
+          : null,
+      contentTruncated: truncatedCount > 0,
+      contentWarning:
+        truncatedCount > 0
+          ? `${truncatedCount} message(s) had content omitted due to size limits; use get_message for page-budget omissions.`
+          : null,
+      ...this.metadata(),
+    };
+  }
+
   getMessage(jid: string, messageId: string, participant = "") {
     this.checkInput(jid, MAX_IDENTIFIER_BYTES);
     this.checkInput(messageId, MAX_IDENTIFIER_BYTES);
@@ -197,9 +400,12 @@ export class MessagingReads {
     if (row.jid === null)
       throw new AppError(ERROR_CODES.UNSUPPORTED, "Stored chat ID exceeds the safe size limit");
     const { name_omitted, ...item } = row;
+    const display = resolveDisplayName(this.repo, row.jid, row.name);
     return {
       ...item,
       jid: row.jid,
+      name: formatDisplayName(display) ?? row.name,
+      nameSource: display?.source ?? null,
       nameTruncated: name_omitted === 1,
       nameWarning: name_omitted === 1 ? "Chat name omitted due to size limit." : null,
     };

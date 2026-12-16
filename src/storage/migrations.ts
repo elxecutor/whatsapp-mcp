@@ -637,7 +637,16 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE restored_account_quarantine ADD COLUMN expected_lid TEXT;
     `,
   },
-  // Version 13 is reserved for the unpublished messages account-time index.
+  {
+    version: 13,
+    name: "messages_account_time",
+    sql: `
+      CREATE INDEX messages_account_time
+      ON messages(account_id, timestamp_ms DESC, chat_jid, message_id, participant_jid)
+      WHERE timestamp_ms IS NOT NULL AND tombstone_scope IS NULL
+        AND chat_jid <> 'status@broadcast';
+    `,
+  },
   {
     version: 14,
     name: "nonexpiring_action_approvals",
@@ -650,6 +659,16 @@ export const MIGRATIONS: readonly Migration[] = [
       UPDATE action_approvals SET state='rejected'
       WHERE state IN ('pending','approved')
         AND expires_at_ms <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
+    `,
+  },
+  {
+    version: 15,
+    name: "ensure_messages_account_time",
+    sql: `
+      CREATE INDEX IF NOT EXISTS messages_account_time
+      ON messages(account_id, timestamp_ms DESC, chat_jid, message_id, participant_jid)
+      WHERE timestamp_ms IS NOT NULL AND tombstone_scope IS NULL
+        AND chat_jid <> 'status@broadcast';
     `,
   },
 ];

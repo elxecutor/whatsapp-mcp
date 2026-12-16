@@ -116,7 +116,7 @@ export class GroupMutations {
       approval: this.gate.prepare(parsed.data),
       action: parsed.data,
       instruction:
-        "Use execute to review the exact group, action and participant IDs in-app, or approve in the local CLI; preparation does not change the group.",
+        "Use execute to review the group, action and participants in-app, or approve in the local CLI; preparation does not change the group.",
     };
   }
 
@@ -135,7 +135,7 @@ export class GroupMutations {
       approval: this.gate.prepare(parsed.data),
       action: parsed.data,
       instruction:
-        "Use execute to review the linked account, group subject and participant IDs in-app, or approve in the local CLI; preparation creates nothing.",
+        "Use execute to review the group subject and participants in-app, or approve in the local CLI; preparation creates nothing.",
     };
   }
 

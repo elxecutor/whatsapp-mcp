@@ -383,6 +383,7 @@ describe("MCP stdio handshake", () => {
       };
       for (const action of [
         "message",
+        "mention",
         "reply",
         "forward",
         "edit",

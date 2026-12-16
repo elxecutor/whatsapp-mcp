@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { ApprovalGate } from "../../core/approvals";
 import { promptApproval } from "../../mcp/approval-prompt";
 import { errorResult, okResult } from "../../mcp/results";
 import type { WhatsAppRepository } from "../../storage/repository";
@@ -177,6 +178,31 @@ export function registerMessagingMutations(
     },
   );
   server.registerTool(
+    "planMention",
+    {
+      description:
+        "Prepare a group text message tagging exactly one observed group member. Use the exact member ID returned by groups.members. A trusted user must review the group, person and message before any send.",
+      inputSchema: {
+        recipient: z.string().min(1).max(255),
+        participant: z.string().min(1).max(255),
+        text: z.string().min(1).max(4096),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      try {
+        return okResult(await service.prepareMention(args.recipient, args.participant, args.text));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+  server.registerTool(
     "planSendMessage",
     {
       description:
@@ -224,6 +250,8 @@ export function registerMessagingMutations(
     },
     async (args) => {
       try {
+        // Never ask the user to approve one action while execution proposes another.
+        new ApprovalGate(repository).assertMatches(args.approvalId, args.action);
         if (server.server.getClientCapabilities()?.elicitation) {
           const decision = await promptApproval(repository, args.approvalId, (message) =>
             server.server.elicitInput({

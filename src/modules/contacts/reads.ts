@@ -1,4 +1,5 @@
 import { AppError, ERROR_CODES } from "../../core/errors";
+import { formatDisplayName, resolveDisplayName } from "../../storage/display-names";
 import type { WhatsAppRepository } from "../../storage/repository";
 
 type ContactRow = {
@@ -37,6 +38,7 @@ export class ContactReads {
   }
 
   private item(row: ContactRow) {
+    const display = resolveDisplayName(this.repo, row.jid, null);
     return {
       id: row.jid,
       lid: row.lid,
@@ -44,6 +46,8 @@ export class ContactReads {
       name: row.name,
       notify: row.notify,
       username: row.username,
+      displayName: formatDisplayName(display),
+      displayNameSource: display?.source ?? null,
       updatedAt: row.updated_at,
       fieldsOmitted: row.fields_omitted === 1,
     };

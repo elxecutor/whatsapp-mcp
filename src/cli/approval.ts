@@ -2,6 +2,7 @@ import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 import { ApprovalGate } from "../core/approvals";
 import { containsSensitiveMessageFields } from "../core/sensitive-message";
+import { formatApprovalReview } from "../mcp/approval-display";
 import type { WhatsAppRepository } from "../storage/repository";
 
 export async function runApprovalCommand(repository: WhatsAppRepository, args: string[]) {
@@ -30,14 +31,7 @@ export async function runApprovalCommand(repository: WhatsAppRepository, args: s
       );
     }
   }
-  // Escape non-ASCII as well as JSON control characters, so untrusted
-  // bidirectional text cannot visually reorder the approval prompt.
-  console.log(
-    JSON.stringify(request, null, 2).replace(
-      /[\u007f-\uffff]/g,
-      (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    ),
-  );
+  console.log(formatApprovalReview(request, repository));
   const rl = createInterface({ input: stdin, output: stdout });
   try {
     const answer = await rl.question(
