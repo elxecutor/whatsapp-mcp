@@ -61,10 +61,11 @@ describe("WhatsAppRepository", () => {
       { version: 10 },
       { version: 11 },
       { version: 12 },
+      { version: 14 },
     ]);
     new WhatsAppRepository(repository.db, "test-account");
     expect(repository.db.query("SELECT count(*) AS n FROM schema_migrations").get()).toEqual({
-      n: 12,
+      n: 13,
     });
   });
 
@@ -172,7 +173,7 @@ describe("WhatsAppRepository", () => {
     applyMigrations(db);
     expect(
       db.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get(),
-    ).toEqual({ version: 12 });
+    ).toEqual({ version: 14 });
     expect(
       db
         .query(

@@ -147,10 +147,13 @@ actions return the transcript for the MCP client to process.
    bun run cli -- approve <request-id>
    ```
 
-Approvals are short-lived and single-use, bound to the account and exact
+Approvals do not expire and are single-use, bound to the account and exact
 request. Use a client that actually presents the prompt to you. If execution returns
 `AMBIGUOUS_SEND`, the approval is spent; check WhatsApp before preparing a new
 action. The server never retries ambiguous sends automatically.
+Requests already expired at upgrade remain unusable. Pending and approved
+requests remain usable indefinitely, so protect local data and review old
+actions carefully.
 
 Replies, forwards, edits, and deletions use
 supported plain-text snapshots; edits must target your own message within

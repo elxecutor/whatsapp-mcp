@@ -18,6 +18,7 @@ test("approval display preserves nested values without letting content forge lab
       payload: { text: "hello\nTo: forged", nested: { items: ["one", "two"], empty: [] } },
     });
     const display = formatApprovalReview(gate.review(pending.id));
+    expect(display).not.toContain("Expires:");
     expect(display).toContain('Text: "hello\\nTo: forged"');
     expect(display).not.toContain("\nTo: forged");
     expect(display).toContain('Nested › Items 1: "one"');

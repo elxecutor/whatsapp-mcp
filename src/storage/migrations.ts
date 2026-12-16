@@ -637,6 +637,21 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE restored_account_quarantine ADD COLUMN expected_lid TEXT;
     `,
   },
+  // Version 13 is reserved for the unpublished messages account-time index.
+  {
+    version: 14,
+    name: "nonexpiring_action_approvals",
+    sql: `
+      INSERT INTO action_approval_audit(approval_id,account_id,action,event,occurred_at_ms)
+      SELECT id,account_id,action,'expired_on_upgrade',CAST(unixepoch('subsec') * 1000 AS INTEGER)
+      FROM action_approvals
+      WHERE state IN ('pending','approved')
+        AND expires_at_ms <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
+      UPDATE action_approvals SET state='rejected'
+      WHERE state IN ('pending','approved')
+        AND expires_at_ms <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
+    `,
+  },
 ];
 
 /** Apply each numbered migration atomically and refuse unknown future schemas. */

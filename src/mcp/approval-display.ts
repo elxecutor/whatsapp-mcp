@@ -28,6 +28,5 @@ export function formatApprovalReview(review: ReturnType<ApprovalGate["review"]>)
     `To: ${JSON.stringify(review.recipient)}`,
   ];
   for (const [key, value] of Object.entries(review.payload)) describe(value, label(key), lines);
-  lines.push(`Expires: ${review.expiresAt}`);
   return lines.join("\n");
 }
