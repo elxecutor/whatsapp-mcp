@@ -62,12 +62,26 @@ function matchesSignature(mime: string, data: Buffer): boolean {
       return false;
   }
 }
-const allowed: Record<Kind, string[]> = {
+const allowed: Record<Exclude<Kind, "document">, string[]> = {
   image: ["image/jpeg", "image/png"],
   video: ["video/mp4"],
-  document: [], // Arbitrary documents are stored as opaque, private .bin files.
   audio: ["audio/ogg"],
 };
+
+function downloadFormat(kind: Kind, declared: string | null) {
+  if (kind === "document") {
+    // Unknown formats stay opaque; the sender never controls the local path.
+    return {
+      mime: declared || "application/octet-stream",
+      checkSignature: declared === "application/pdf",
+    };
+  }
+  const mime = kind === "audio" && declared === "audio/ogg; codecs=opus" ? "audio/ogg" : declared;
+  if (!mime || !allowed[kind].includes(mime)) {
+    throw new AppError(ERROR_CODES.UNSUPPORTED, "Media format is not supported for safe download");
+  }
+  return { mime, checkSignature: true };
+}
 
 /** One bounded, full original download. No reupload request or automatic retry. */
 export class MediaDownloads {
@@ -90,20 +104,8 @@ export class MediaDownloads {
     }
     const metadata = this.reads.get(chatId, messageId, participant).item;
     const kind = metadata.mediaType;
-    const declaredMime = metadata.declaredMime;
-    const mime =
-      kind === "audio" && declaredMime === "audio/ogg; codecs=opus"
-        ? "audio/ogg"
-        : kind === "document"
-          ? declaredMime || "application/octet-stream"
-          : declaredMime;
+    const { mime, checkSignature } = downloadFormat(kind, metadata.declaredMime);
     const expectedSize = metadata.declaredSizeBytes;
-    if (!mime || (kind !== "document" && !allowed[kind].includes(mime))) {
-      throw new AppError(
-        ERROR_CODES.UNSUPPORTED,
-        "Media format is not supported for safe download",
-      );
-    }
     if (expectedSize === null || expectedSize < 1 || expectedSize > MAX_BYTES) {
       throw new AppError(
         ERROR_CODES.UNSUPPORTED,
@@ -210,7 +212,7 @@ export class MediaDownloads {
         if (
           count !== expectedSize ||
           !timingSafeEqual(hash.digest(), digest) ||
-          ((kind !== "document" || mime === "application/pdf") && !matchesSignature(mime, header))
+          (checkSignature && !matchesSignature(mime, header))
         ) {
           throw new AppError(
             ERROR_CODES.UNAVAILABLE,

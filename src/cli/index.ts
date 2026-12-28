@@ -248,15 +248,7 @@ async function main(): Promise<void> {
         await lifecycle.start(false);
         try {
           const state = await lifecycle.waitForState(["open", "logged_out", "error"], 30_000);
-          if (state === "open") {
-            await lifecycle.unlink(() =>
-              askConfirmation(
-                "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",
-                false,
-              ),
-            );
-            console.log("Remote removal confirmed by user; local credentials removed.");
-          } else if (state === "logged_out") {
+          if (state === "open" || state === "logged_out") {
             await lifecycle.unlink(() =>
               askConfirmation(
                 "Check WhatsApp Linked Devices. Confirm this device is no longer listed?",

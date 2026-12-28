@@ -338,7 +338,7 @@ export class WhatsAppLifecycle {
       if (!this.#nextReconnectAt) this.#retryRequested = true;
       return;
     }
-    this.#reconnectTask = this.reconnectLoop()
+    this.#reconnectTask = this.reconnectOnce()
       .catch((error) => {
         this.#options.logger.error("Unable to schedule reconnect", { error });
         this.#nextReconnectAt = undefined;
@@ -353,53 +353,59 @@ export class WhatsAppLifecycle {
     await this.#reconnectTask;
   }
 
-  private async reconnectLoop(): Promise<void> {
-    if (!this.#stopping && !this.#terminalDisconnect) {
-      const exponent = Math.min(this.#reconnectAttempt, 20);
-      const cap = Math.min(this.#maxDelay, this.#baseDelay * 2 ** exponent);
-      const delay =
-        this.#reconnectAttempt >= this.#maxAttempts
-          ? this.#maxDelay
-          : Math.floor(cap * (0.5 + this.#random() * 0.5));
-      this.#reconnectAttempt = Math.min(this.#reconnectAttempt + 1, this.#maxAttempts);
-      this.#nextReconnectAt = new Date(Date.now() + delay).toISOString();
-      this.#options.repository.setConnectionState("reconnecting");
-      this.#options.logger.warn("WhatsApp connection lost; reconnecting with bounded backoff", {
-        attempt: this.#reconnectAttempt,
-        maxAttempts: this.#maxAttempts,
-        delayMs: delay,
-      });
-      if (this.#options.sleep) await this.#sleep(delay);
-      else
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, delay);
-          this.#cancelDelay = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-      this.#cancelDelay = undefined;
-      this.#nextReconnectAt = undefined;
-      if (this.#stopping || this.#terminalDisconnect || this.#reconnectAttempt === 0) return;
-      if (this.#socket?.connect) {
-        try {
-          await this.#socket.connect();
-          return;
-        } catch (error) {
-          this.#options.logger.warn("reconnect attempt failed", { error });
-          if (this.#stopping || this.#terminalDisconnect || this.#reconnectAttempt === 0) return;
-          this.#retryRequested = false;
-        }
-      }
-      this.#socket = undefined;
+  private reconnectDelayMs(): number {
+    if (this.#reconnectAttempt >= this.#maxAttempts) return this.#maxDelay;
+    const exponent = Math.min(this.#reconnectAttempt, 20);
+    const cap = Math.min(this.#maxDelay, this.#baseDelay * 2 ** exponent);
+    return Math.floor(cap * (0.5 + this.#random() * 0.5));
+  }
+
+  private waitForReconnect(delay: number): Promise<void> {
+    if (this.#options.sleep) return this.#sleep(delay);
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delay);
+      this.#cancelDelay = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  private reconnectCancelled(): boolean {
+    return this.#stopping || this.#terminalDisconnect || this.#reconnectAttempt === 0;
+  }
+
+  private async reconnectOnce(): Promise<void> {
+    if (this.#stopping || this.#terminalDisconnect) return;
+    const delay = this.reconnectDelayMs();
+    this.#reconnectAttempt = Math.min(this.#reconnectAttempt + 1, this.#maxAttempts);
+    this.#nextReconnectAt = new Date(Date.now() + delay).toISOString();
+    this.#options.repository.setConnectionState("reconnecting");
+    this.#options.logger.warn("WhatsApp connection lost; reconnecting with bounded backoff", {
+      attempt: this.#reconnectAttempt,
+      maxAttempts: this.#maxAttempts,
+      delayMs: delay,
+    });
+    await this.waitForReconnect(delay);
+    this.#cancelDelay = undefined;
+    this.#nextReconnectAt = undefined;
+    if (this.reconnectCancelled()) return;
+    if (this.#socket?.connect) {
       try {
-        this.#createSocket();
+        await this.#socket.connect();
+        return;
       } catch (error) {
-        this.#options.logger.warn("Socket creation failed; retrying with backoff", { error });
-        this.#retryRequested = true;
+        this.#options.logger.warn("reconnect attempt failed", { error });
+        if (this.reconnectCancelled()) return;
+        this.#retryRequested = false;
       }
-      // The next connection.update event decides if further retries are needed.
-      return;
+    }
+    this.#socket = undefined;
+    try {
+      this.#createSocket();
+    } catch (error) {
+      this.#options.logger.warn("Socket creation failed; retrying with backoff", { error });
+      this.#retryRequested = true;
     }
   }
 
