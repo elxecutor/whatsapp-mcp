@@ -23,6 +23,7 @@ describe("ConnectionLock", () => {
     const second = new ConnectionLock(path, "acct");
     await first.acquire();
     await expect(second.acquire()).rejects.toBeInstanceOf(AppError);
+    await expect(second.acquire()).rejects.toThrow(`PID ${process.pid} is running`);
     await first.release();
     await second.acquire();
     await second.release();
@@ -41,6 +42,7 @@ describe("ConnectionLock", () => {
       { mode: 0o600 },
     );
     const before = await readFile(path, "utf8");
+    await expect(new ConnectionLock(path, "acct").acquire()).rejects.toThrow("may be stale");
     const results = await Promise.allSettled(
       Array.from({ length: 8 }, () => new ConnectionLock(path, "acct").acquire()),
     );

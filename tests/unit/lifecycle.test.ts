@@ -760,7 +760,48 @@ describe("WhatsAppLifecycle", () => {
       socketFactory: factoryFor([]),
     });
     await expect(lifecycle.start(true)).rejects.toMatchObject({ code: "CONFLICT" });
+    repo.setConnectionState("logged_out");
+    await expect(lifecycle.start(true)).rejects.toThrow("bun run cli -- unlink");
+    await expect(lifecycle.unlink(async () => false)).rejects.toThrow("retained");
     expect(repo.loadCreds()?.me?.id).toBe("linked@s.whatsapp.net");
+  });
+
+  test("transient close during connect keeps retrying at the cap until recovery", async () => {
+    const { repo, dir } = await setup();
+    repo.saveCreds(initAuthCreds());
+    const sockets: FakeSocket[] = [];
+    const delays: number[] = [];
+    const lifecycle = new WhatsAppLifecycle({
+      accountId: "lifecycle-test",
+      lockPath: join(dir, "connection.lock"),
+      repository: repo,
+      logger: createNullLogger(),
+      socketFactory: factoryFor(sockets),
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      random: () => 0,
+      baseReconnectDelayMs: 100,
+      maxReconnectDelayMs: 200,
+      maxReconnectAttempts: 2,
+    });
+    await lifecycle.start(false);
+    const socket = sockets[0] as FakeSocket;
+    const close = () =>
+      socket.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { statusCode: 408 } },
+      });
+    socket.connect = async () => {
+      if (++socket.connectCalls < 5) close();
+      else socket.emit("connection.update", { connection: "open" });
+    };
+    close();
+    await Bun.sleep(0);
+    expect(delays).toEqual([50, 100, 200, 200, 200]);
+    expect(lifecycle.snapshot()).toMatchObject({ state: "open", reconnectAttempt: 0 });
+    expect(lifecycle.snapshot().nextReconnectAt).toBeUndefined();
+    await lifecycle.stop();
   });
 
   test("retries transient disconnect with bounded backoff", async () => {

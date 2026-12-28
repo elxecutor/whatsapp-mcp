@@ -604,7 +604,7 @@ export class MessagingMutations {
     if (!this.sender.canSend())
       throw new AppError(
         ERROR_CODES.UNAVAILABLE,
-        "WhatsApp connection is not open; nothing was sent. Reconnect and retry only while the approval is still valid.",
+        "WhatsApp connection is not open; nothing was sent. Check connection: wait for automatic recovery if reconnecting, or use the CLI unlink/link workflow if logged out. Retry only after open.",
       );
     let source: WAMessage | undefined;
     if (parsed.data.action === "send_mention") {

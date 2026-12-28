@@ -9,6 +9,7 @@ type SourceRow = {
   provenance: string;
   tombstone_scope: string | null;
   message_json: string | null;
+  oversized: number;
   media_type: MediaType | null;
 };
 const chatIdPattern = /^[a-zA-Z0-9_.:-]+@(s\.whatsapp\.net|g\.us|lid)$/;
@@ -77,6 +78,7 @@ export class MediaReads {
     const row = this.repo.db
       .query(`
       SELECT m.from_me,m.timestamp_ms,m.provenance,m.tombstone_scope,
+        length(CAST(m.message_json AS BLOB))>24000 AS oversized,
         CASE WHEN length(CAST(m.message_json AS BLOB))<=24000 THEN m.message_json END AS message_json,
         (SELECT media_type FROM attachment_fts WHERE rowid=m.rowid AND account_id=m.account_id) AS media_type
       FROM messages m WHERE m.account_id=? AND m.chat_jid=? AND m.message_id=? AND m.participant_jid=?
@@ -84,12 +86,13 @@ export class MediaReads {
       .get(this.repo.accountId, chatId, messageId, participant) as SourceRow | null;
     if (!row || row.tombstone_scope)
       throw new AppError(ERROR_CODES.NOT_FOUND, "Media message not found in local data");
-    if (!row.message_json || !row.media_type || !Object.hasOwn(fieldByType, row.media_type)) {
+    if (row.oversized)
       throw new AppError(
         ERROR_CODES.UNSUPPORTED,
-        "Media metadata is unavailable, excluded, or too large to inspect safely",
+        "Media metadata exceeds the 24000-byte inspection limit",
       );
-    }
+    if (!row.message_json)
+      throw new AppError(ERROR_CODES.UNAVAILABLE, "Media metadata is missing locally");
     let message: Record<string, unknown> | null;
     try {
       message = record(JSON.parse(row.message_json));
@@ -98,6 +101,37 @@ export class MediaReads {
     }
     const key = record(message?.key);
     const content = record(message?.message);
+    if (
+      key?.isViewOnce ||
+      content?.viewOnceMessage ||
+      content?.viewOnceMessageV2 ||
+      content?.viewOnceMessageV2Extension
+    )
+      throw new AppError(ERROR_CODES.UNSUPPORTED, "View-once media is excluded by privacy policy");
+    if (content?.ephemeralMessage)
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "Disappearing messages are excluded by privacy policy",
+      );
+    for (const field of Object.values(fieldByType)) {
+      const item = record(content?.[field]);
+      const context = record(item?.contextInfo);
+      if (item?.viewOnce)
+        throw new AppError(
+          ERROR_CODES.UNSUPPORTED,
+          "View-once media is excluded by privacy policy",
+        );
+      if (context && ("expiration" in context || "ephemeralSettingTimestamp" in context))
+        throw new AppError(
+          ERROR_CODES.UNSUPPORTED,
+          "Disappearing messages are excluded by privacy policy",
+        );
+    }
+    if (!row.media_type || !Object.hasOwn(fieldByType, row.media_type))
+      throw new AppError(
+        ERROR_CODES.UNSUPPORTED,
+        "No indexed direct attachment; wrapped or unsupported content cannot be downloaded",
+      );
     const media = record(content?.[fieldByType[row.media_type]]);
     if (
       !key ||

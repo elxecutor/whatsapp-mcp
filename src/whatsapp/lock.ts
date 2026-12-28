@@ -10,6 +10,34 @@ interface LockRecord {
   readonly startedAt: string;
 }
 
+async function ownerHint(path: string): Promise<string> {
+  const unknown =
+    "Connection lock owner is unverified. Check all WhatsApp processes before manual recovery; leave the lock in place while ownership is uncertain.";
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.size > 4096 || (process.getuid && info.uid !== process.getuid()))
+        return unknown;
+      const { host, pid } = JSON.parse(await file.readFile("utf8"));
+      if (host !== hostname() || !Number.isSafeInteger(pid) || pid <= 0 || pid > 2147483647)
+        return unknown;
+      try {
+        process.kill(pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ESRCH")
+          return `Connection lock may be stale (local PID ${pid} absent). Verify no owner is running before manually recovering connection.lock.`;
+        return unknown;
+      }
+      return `Connection lock PID ${pid} is running. Disconnect shared clients, verify PID ${pid} runs this project's src/service/owner.ts, then use kill -TERM ${pid}; for exclusive mode stop the client. Never delete a live lock.`;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return unknown;
+  }
+}
+
 /** Exclusive, owner-only process lock. Existing locks always fail closed. */
 export class ConnectionLock {
   readonly #path: string;
@@ -45,7 +73,7 @@ export class ConnectionLock {
       if (isAlreadyExists(error)) {
         throw new AppError(
           ERROR_CODES.CONFLICT,
-          "Another WhatsApp connection owner is active or its lock needs manual recovery",
+          `WhatsApp connection owner conflict: ${await ownerHint(this.#path)}`,
           {
             details: { path: this.#path },
           },

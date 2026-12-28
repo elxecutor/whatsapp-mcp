@@ -173,6 +173,23 @@ test("concurrent frontends automatically start and reuse an owner", async () => 
     ownerPid = ready[0]?.pid;
     expect(ownerPid).toBeGreaterThan(1);
     expect((await lstat(ownerSocketPath(config))).isSocket()).toBe(true);
+    await Promise.all(clients.map((client) => client.close()));
+    if (process.env.TEST_OWNER_LONG_IDLE === "1") await Bun.sleep(65_000);
+    const returning = new Client({ name: "returning", version: "1" });
+    clients.push(returning);
+    await returning.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--no-env-file", "run", resolve("src/service/frontend.ts")],
+        cwd: resolve("."),
+        env,
+        stderr: "pipe",
+      }),
+    );
+    expect((await returning.callTool({ name: "health", arguments: {} })).isError).toBeFalsy();
+    expect(
+      (await readFile(join(dir, "owner.log"), "utf8")).match(/shared owner ready/g),
+    ).toHaveLength(1);
   } finally {
     await Promise.allSettled(clients.map((client) => client.close()));
     if (ownerPid && ownerPid > 1) {
@@ -189,4 +206,4 @@ test("concurrent frontends automatically start and reuse an owner", async () => 
     }
     await rm(dir, { recursive: true, force: true });
   }
-}, 30_000);
+}, 100_000);
