@@ -10,10 +10,6 @@ import { WhatsAppLifecycle } from "../whatsapp/lifecycle";
 import { closeLocal, listenLocal } from "./local-socket";
 import { ownerSocketPath } from "./paths";
 
-// Leave the owner alive briefly after the last client disconnects so that
-// changing sessions does not repeatedly reconnect the WhatsApp account.
-const IDLE_TIMEOUT_MS = 60_000;
-
 async function main(): Promise<void> {
   const startedAtMs = Date.now();
   const config = loadConfig();
@@ -26,16 +22,6 @@ async function main(): Promise<void> {
   // A failed initialization may happen before the first frontend connects.
   void ready.promise.catch(() => undefined);
   let closing = false;
-  let idle: ReturnType<typeof setTimeout> | undefined;
-  let shutdown: (() => Promise<void>) | undefined;
-
-  const scheduleIdle = () => {
-    if (!closing && clients.size === 0 && !idle) {
-      idle = setTimeout(() => {
-        void shutdown?.().catch((error) => logger.error("shutdown failed", { error }));
-      }, IDLE_TIMEOUT_MS);
-    }
-  };
 
   // Claim the socket before starting WhatsApp. Concurrent owners cannot both
   // become the elected owner; an existing socket is never automatically removed.
@@ -44,12 +30,10 @@ async function main(): Promise<void> {
       socket.destroy();
       return;
     }
-    if (idle) clearTimeout(idle);
-    idle = undefined;
+    // WhatsApp ingestion continues independently of frontend lifetimes.
     clients.add(socket);
     socket.once("close", () => {
       clients.delete(socket);
-      scheduleIdle();
     });
     const dependencies = await ready.promise;
     if (socket.destroyed || closing) return;
@@ -61,10 +45,9 @@ async function main(): Promise<void> {
   let closeRepository: (() => void) | undefined;
   let lifecycle: WhatsAppLifecycle | undefined;
   let stopPromise: Promise<void> | undefined;
-  shutdown = () => {
+  const shutdown = () => {
     stopPromise ??= (async () => {
       closing = true;
-      if (idle) clearTimeout(idle);
       for (const socket of clients) socket.destroy();
       try {
         await closeLocal(listener, path);
@@ -82,11 +65,11 @@ async function main(): Promise<void> {
   };
   process.once(
     "SIGINT",
-    () => void shutdown?.().catch((error) => logger.error("shutdown failed", { error })),
+    () => void shutdown().catch((error) => logger.error("shutdown failed", { error })),
   );
   process.once(
     "SIGTERM",
-    () => void shutdown?.().catch((error) => logger.error("shutdown failed", { error })),
+    () => void shutdown().catch((error) => logger.error("shutdown failed", { error })),
   );
 
   try {
@@ -117,7 +100,6 @@ async function main(): Promise<void> {
     });
     logger.info("shared owner ready", { pid: process.pid, version: SERVER_VERSION });
     startupFinished.resolve();
-    scheduleIdle();
   } catch (error) {
     ready.reject(error);
     startupFinished.resolve();

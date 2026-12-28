@@ -15,6 +15,12 @@ function arrayOfRecords(value: unknown): Record<string, unknown>[] {
 
 /** Idempotent event/history normalization shared by lifecycle and tests. */
 export class EventIngestion {
+  // Baileys can emit completion before delivering buffered history batches.
+  readonly #completed = new Map<string, boolean>();
+
+  resetHistorySession(): void {
+    this.#completed.clear();
+  }
   readonly #repository: WhatsAppRepository;
   readonly #logger: Logger | undefined;
 
@@ -30,12 +36,13 @@ export class EventIngestion {
       this.#repository.saveMessage(message, "history");
     const syncType = String(data.syncType ?? "unknown");
     const progress = typeof data.progress === "number" ? data.progress : undefined;
+    const completion = this.#completed.get(syncType);
     this.#repository.setSyncCoverage({
       syncType,
       // A history batch flag such as `isLatest` identifies the batch position,
       // not a server-confirmed completion of all history synchronization.
-      status: "in_progress",
-      explicit: false,
+      status: completion === undefined ? "in_progress" : "complete",
+      explicit: completion ?? false,
       ...(progress === undefined ? {} : { progress }),
     });
     this.#repository.recordEvent("history_set", syncType, "history");
@@ -48,9 +55,12 @@ export class EventIngestion {
   }
 
   historyStatus(data: Record<string, unknown>): void {
+    const syncType = String(data.syncType ?? "unknown");
     const status = data.status === "complete" ? "complete" : "paused";
+    if (status === "complete") this.#completed.set(syncType, data.explicit === true);
+    else this.#completed.delete(syncType);
     this.#repository.setSyncCoverage({
-      syncType: String(data.syncType ?? "unknown"),
+      syncType,
       status,
       explicit: data.explicit === true,
       ...(status === "complete" ? { completedAt: new Date().toISOString() } : {}),

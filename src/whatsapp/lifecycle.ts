@@ -81,6 +81,8 @@ export class WhatsAppLifecycle {
   #nextReconnectAt: string | undefined;
   #lastDisconnectCode: number | undefined;
   #reconnectTask: Promise<void> | undefined;
+  #retryRequested = false;
+  #cancelDelay: (() => void) | undefined;
 
   constructor(options: LifecycleOptions) {
     this.#options = options;
@@ -150,6 +152,9 @@ export class WhatsAppLifecycle {
     this.#started = true;
     this.#stopping = false;
     this.#terminalDisconnect = false;
+    this.#reconnectAttempt = 0;
+    this.#nextReconnectAt = undefined;
+    this.#retryRequested = false;
     try {
       if (this.#options.repository.isRestoredAccountQuarantined()) {
         throw new AppError(
@@ -162,7 +167,9 @@ export class WhatsAppLifecycle {
         if (existingCreds?.me || existingCreds?.registered) {
           throw new AppError(
             ERROR_CODES.CONFLICT,
-            "A linked account already exists; unlink explicitly before linking a different account",
+            this.#options.repository.getConnectionState() === "logged_out"
+              ? "Logged out with saved credentials. Run bun run cli -- unlink, verify removal in WhatsApp → Linked devices, then bun run cli -- link with the same account. Message history is retained."
+              : "A linked account already exists; unlink explicitly before linking a different account",
           );
         }
         if (existingCreds) {
@@ -218,6 +225,7 @@ export class WhatsAppLifecycle {
   }
 
   #bindEvents(socket: SocketAdapter): void {
+    this.#ingestion.resetHistorySession();
     // Event buffers can flush after end/logout or after a replacement socket
     // exists. Never let stale events access a closed DB or resurrect auth.
     const active = () => this.#started && !this.#stopping && this.#socket === socket;
@@ -291,6 +299,8 @@ export class WhatsAppLifecycle {
       return;
     }
     if (update.connection === "open") {
+      this.#retryRequested = false;
+      this.#cancelDelay?.();
       this.#reconnectAttempt = 0;
       this.#nextReconnectAt = undefined;
       this.#lastDisconnectCode = undefined;
@@ -299,12 +309,15 @@ export class WhatsAppLifecycle {
       return;
     }
     if (update.connection !== "close") return;
+    this.#ingestion.resetHistorySession();
 
     const disconnect = update.lastDisconnect as { error?: unknown } | undefined;
     const code = statusCode(disconnect?.error);
     this.#lastDisconnectCode = code;
     if (code !== undefined && TERMINAL_DISCONNECTS.has(code)) {
       this.#terminalDisconnect = true;
+      this.#retryRequested = false;
+      this.#cancelDelay?.();
       this.#nextReconnectAt = undefined;
       state.setConnectionState("logged_out");
       this.#options.logger.warn("WhatsApp session is no longer valid; explicit relink required", {
@@ -320,19 +333,35 @@ export class WhatsAppLifecycle {
   }
 
   async #scheduleReconnect(): Promise<void> {
-    if (this.#reconnectTask || this.#stopping) return;
-    this.#reconnectTask = this.reconnectLoop().finally(() => {
-      this.#reconnectTask = undefined;
-    });
+    if (this.#stopping || this.#terminalDisconnect) return;
+    if (this.#reconnectTask) {
+      if (!this.#nextReconnectAt) this.#retryRequested = true;
+      return;
+    }
+    this.#reconnectTask = this.reconnectLoop()
+      .catch((error) => {
+        this.#options.logger.error("Unable to schedule reconnect", { error });
+        this.#nextReconnectAt = undefined;
+      })
+      .finally(() => {
+        this.#reconnectTask = undefined;
+        if (this.#retryRequested) {
+          this.#retryRequested = false;
+          void this.#scheduleReconnect();
+        }
+      });
     await this.#reconnectTask;
   }
 
   private async reconnectLoop(): Promise<void> {
-    while (!this.#stopping && this.#reconnectAttempt < this.#maxAttempts) {
+    if (!this.#stopping && !this.#terminalDisconnect) {
       const exponent = Math.min(this.#reconnectAttempt, 20);
       const cap = Math.min(this.#maxDelay, this.#baseDelay * 2 ** exponent);
-      const delay = Math.floor(cap * (0.5 + this.#random() * 0.5));
-      this.#reconnectAttempt += 1;
+      const delay =
+        this.#reconnectAttempt >= this.#maxAttempts
+          ? this.#maxDelay
+          : Math.floor(cap * (0.5 + this.#random() * 0.5));
+      this.#reconnectAttempt = Math.min(this.#reconnectAttempt + 1, this.#maxAttempts);
       this.#nextReconnectAt = new Date(Date.now() + delay).toISOString();
       this.#options.repository.setConnectionState("reconnecting");
       this.#options.logger.warn("WhatsApp connection lost; reconnecting with bounded backoff", {
@@ -340,33 +369,45 @@ export class WhatsAppLifecycle {
         maxAttempts: this.#maxAttempts,
         delayMs: delay,
       });
-      await this.#sleep(delay);
-      if (this.#stopping || this.#terminalDisconnect) return;
+      if (this.#options.sleep) await this.#sleep(delay);
+      else
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delay);
+          this.#cancelDelay = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      this.#cancelDelay = undefined;
+      this.#nextReconnectAt = undefined;
+      if (this.#stopping || this.#terminalDisconnect || this.#reconnectAttempt === 0) return;
       if (this.#socket?.connect) {
         try {
           await this.#socket.connect();
+          return;
         } catch (error) {
           this.#options.logger.warn("reconnect attempt failed", { error });
-          if (this.#stopping || this.#terminalDisconnect) return;
-          this.#socket = undefined;
-          this.#createSocket();
+          if (this.#stopping || this.#terminalDisconnect || this.#reconnectAttempt === 0) return;
+          this.#retryRequested = false;
         }
-      } else {
-        this.#socket = undefined;
+      }
+      this.#socket = undefined;
+      try {
         this.#createSocket();
+      } catch (error) {
+        this.#options.logger.warn("Socket creation failed; retrying with backoff", { error });
+        this.#retryRequested = true;
       }
       // The next connection.update event decides if further retries are needed.
       return;
-    }
-    if (!this.#stopping) {
-      this.#options.repository.setConnectionState("error");
-      this.#options.logger.error("reconnect attempt limit reached");
     }
   }
 
   async stop(): Promise<void> {
     if (!this.#started) return;
     this.#stopping = true;
+    this.#cancelDelay?.();
+    this.#nextReconnectAt = undefined;
     const socket = this.#socket;
     this.#socket = undefined;
     try {

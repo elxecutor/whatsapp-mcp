@@ -65,7 +65,7 @@ function matchesSignature(mime: string, data: Buffer): boolean {
 const allowed: Record<Kind, string[]> = {
   image: ["image/jpeg", "image/png"],
   video: ["video/mp4"],
-  document: ["application/pdf"],
+  document: [], // Arbitrary documents are stored as opaque, private .bin files.
   audio: ["audio/ogg"],
 };
 
@@ -92,9 +92,13 @@ export class MediaDownloads {
     const kind = metadata.mediaType;
     const declaredMime = metadata.declaredMime;
     const mime =
-      kind === "audio" && declaredMime === "audio/ogg; codecs=opus" ? "audio/ogg" : declaredMime;
+      kind === "audio" && declaredMime === "audio/ogg; codecs=opus"
+        ? "audio/ogg"
+        : kind === "document"
+          ? declaredMime || "application/octet-stream"
+          : declaredMime;
     const expectedSize = metadata.declaredSizeBytes;
-    if (!mime || !allowed[kind].includes(mime)) {
+    if (!mime || (kind !== "document" && !allowed[kind].includes(mime))) {
       throw new AppError(
         ERROR_CODES.UNSUPPORTED,
         "Media format is not supported for safe download",
@@ -206,7 +210,7 @@ export class MediaDownloads {
         if (
           count !== expectedSize ||
           !timingSafeEqual(hash.digest(), digest) ||
-          !matchesSignature(mime, header)
+          ((kind !== "document" || mime === "application/pdf") && !matchesSignature(mime, header))
         ) {
           throw new AppError(
             ERROR_CODES.UNAVAILABLE,
@@ -230,7 +234,7 @@ export class MediaDownloads {
         sizeBytes: expectedSize,
         variant: "original",
         warning:
-          "Private local file; signature and digest checks do not establish that content is safe. Delete it when no longer needed.",
+          "Private local file. MIME is sender-declared; digest verification does not establish safety. Do not execute untrusted files.",
       };
     } catch (error) {
       stream?.destroy();

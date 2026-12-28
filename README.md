@@ -118,11 +118,12 @@ individual tool names are no longer exposed.
 ### Media and voice notes
 
 `media` / `list` and `metadata` return sender-declared information without
-downloading files. `download` retrieves JPEG, PNG, MP4, PDF, and Ogg originals
+downloading files. `download` retrieves JPEG, PNG, MP4, Ogg and arbitrary document originals
 to the private media directory (`data/media` by default). Downloads have a
 10 MiB limit and a 30-second timeout; the tool returns a local path. A format
-signature check does not make downloaded files safe to open. `prepare` /
-`media` accepts the same formats from a private regular file directly inside
+signature check does not make downloaded files safe to open. Documents use generated
+`.bin` names regardless of sender filename or extension. Treat them as untrusted.
+`prepare` / `media` accepts only JPEG, PNG, MP4, PDF and Ogg from a private regular file directly inside
 that directory. Execution rechecks the file against the approval before sending.
 
 `media` / `extract` reads private PDFs, UTF-8 text, Markdown, CSV, logs, valid
@@ -130,7 +131,9 @@ JSON, and the main document body of DOCX. Limits include 10 MiB input,
 40 PDF pages, and 48 KiB output. Extraction has been tested offline; media
 analysis is unavailable.
 
-`voice` lists or downloads synced push-to-talk notes and can transcribe them
+View-once and explicitly disappearing media are excluded, including voice notes
+with a disappearing-message timer even before it expires.
+`voice` lists or downloads eligible synced push-to-talk notes and can transcribe them
 with [a configured local backend](#configuration). Summary and translation
 actions return the transcript for the MCP client to process.
 
@@ -186,17 +189,31 @@ message reference. `muteChat` takes a future end time in epoch milliseconds
 
 ## Account maintenance
 
+Transient disconnects retry automatically with backoff, then every 60 seconds
+after eight attempts. Check `connection` for the next attempt. Sends are never
+retried automatically. For `logged_out`, stop all clients as described below.
+Run `bun run cli -- unlink`, verify the device is absent in WhatsApp → Linked
+devices, then confirm credential removal and run `bun run cli -- link` with the
+same account. This retains message history. Never purge to relink. If a lock
+persists, verify the reported PID and process identity before stopping an owner.
+An absent PID alone does not prove it is safe to remove a lock or socket.
+
 The MCP client launches `bun run src/service/frontend.ts` for shared mode. The
 first frontend starts a connection owner through a private Unix socket. Clients
 get separate MCP sessions and approval prompts and must use matching effective
-configuration. The owner shuts down 60 seconds after the last frontend
-disconnects and writes redacted metadata to `data/owner.log` by default.
+configuration. The owner stays running after all clients disconnect so that
+incoming messages continue to sync. It writes redacted metadata to `data/owner.log`
+by default. After a reboot, open a client to start it again.
 For exclusive single-client mode, configure the client to run
 `bun run src/index.ts`. The entrypoints speak MCP over stdio with protocol-only
 stdout. Exclusive mode cannot run alongside a shared owner.
 
 Before linking, unlinking, or backing up, stop the exclusive client or
-disconnect all shared frontends and let the owner shut down. Run maintenance
+disconnect all shared frontends and stop the owner. Check the PID in
+`data/connection.lock` or the latest `shared owner ready` log entry.
+Verify `ps -p <PID> -o args=` shows this project's `src/service/owner.ts`
+before running `kill -TERM <PID>`. Wait for the owner to release its socket
+and lock. Run maintenance
 commands with the same data directory and account as your MCP client.
 
 ```sh

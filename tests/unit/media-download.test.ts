@@ -47,6 +47,59 @@ function fake(bytes: Buffer): MediaStreamFactory {
 }
 
 describe("bounded media downloads", () => {
+  test("opaque documents ignore unsafe filenames and allow missing or unknown MIME", async () => {
+    await fixture(async ({ repo, mediaDir }) => {
+      const bytes = Buffer.from("opaque document");
+      for (const metadata of [
+        {
+          fileName: "../../unsafe.docx",
+          mimetype: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        { fileName: "unknown.xyz", mimetype: "application/x-fixture" },
+        { fileName: "noextension" },
+      ]) {
+        repo.saveMessage(
+          {
+            key,
+            message: {
+              documentMessage: {
+                ...metadata,
+                fileLength: bytes.length,
+                fileSha256: createHash("sha256").update(bytes).digest(),
+                mediaKey: Buffer.alloc(32, 1),
+                directPath: "/fixture",
+              },
+            },
+          },
+          "event",
+        );
+        const result = await new MediaDownloads(repo, mediaDir, fake(bytes)).download(
+          key.remoteJid,
+          key.id,
+        );
+        expect(result.path.slice(mediaDir.length)).toMatch(/^\/[a-f0-9-]+\.bin$/);
+        expect(await readFile(result.path)).toEqual(bytes);
+        expect((await stat(result.path)).mode & 0o777).toBe(0o600);
+      }
+    });
+  });
+
+  test("disappearing PTT explains privacy exclusion before fetching", async () => {
+    await fixture(async ({ repo, mediaDir }) => {
+      repo.saveMessage(
+        {
+          key,
+          message: {
+            audioMessage: { ptt: true, seconds: 123, contextInfo: { expiration: 7776000 } },
+          },
+        },
+        "event",
+      );
+      const notes = new VoiceNotes(repo, mediaDir, fake(pdf));
+      expect(notes.list({ limit: 10 }).items).toHaveLength(0);
+      await expect(notes.download(key.remoteJid, key.id)).rejects.toThrow("Disappearing messages");
+    });
+  });
   test("quarantined restored accounts cannot start a media network download", async () => {
     await fixture(async ({ repo, mediaDir }) => {
       repo.db
@@ -191,7 +244,7 @@ describe("bounded media downloads", () => {
     });
   });
 
-  test("rejects missing keys, excessive declared sizes and unsupported MIME before fetching", async () => {
+  test("rejects missing keys and excessive declared sizes before fetching", async () => {
     await fixture(async ({ repo, mediaDir }) => {
       let calls = 0;
       const stream: MediaStreamFactory = async () => {

@@ -21,6 +21,31 @@ function repository(): WhatsAppRepository {
 }
 
 describe("EventIngestion", () => {
+  test("buffered history preserves completion only for its own type and session", () => {
+    const repo = repository();
+    const ingestion = new EventIngestion(repo);
+    ingestion.historyStatus({ syncType: 3, status: "complete", explicit: true });
+    const completedAt = repo.listSyncCoverage()[0]?.completedAt;
+    ingestion.history({ syncType: 3, progress: 100 });
+    ingestion.history({ syncType: 5, progress: 100 });
+    expect(repo.listSyncCoverage()[0]).toMatchObject({
+      status: "complete",
+      explicit: 1,
+      progress: 100,
+      completedAt,
+      updatedAt: expect.any(String),
+    });
+    expect(repo.listSyncCoverage()[1]?.status).toBe("in_progress");
+    ingestion.resetHistorySession();
+    ingestion.history({ syncType: 3 });
+    expect(repo.listSyncCoverage()[0]).toMatchObject({
+      status: "in_progress",
+      explicit: 0,
+      completedAt: null,
+      progress: null,
+    });
+  });
+
   test("ingests history batch with provenance and coverage", () => {
     const repo = repository();
     const ingestion = new EventIngestion(repo);

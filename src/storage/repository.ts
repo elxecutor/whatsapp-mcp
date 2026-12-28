@@ -513,9 +513,11 @@ export class WhatsAppRepository {
         `INSERT INTO sync_coverage(account_id,sync_type,status,explicit,progress,started_at,completed_at,updated_at)
          VALUES(?,?,?,?,?,?,?,?)
          ON CONFLICT(account_id,sync_type) DO UPDATE SET status=excluded.status,explicit=excluded.explicit,
-         progress=COALESCE(excluded.progress,sync_coverage.progress),
+         progress=CASE WHEN excluded.status='in_progress' THEN excluded.progress
+           ELSE COALESCE(excluded.progress,sync_coverage.progress) END,
          started_at=COALESCE(sync_coverage.started_at,excluded.started_at),
-         completed_at=COALESCE(excluded.completed_at,sync_coverage.completed_at),updated_at=excluded.updated_at`,
+         completed_at=CASE WHEN excluded.status='complete'
+           THEN COALESCE(excluded.completed_at,sync_coverage.completed_at) END,updated_at=excluded.updated_at`,
       )
       .run(
         this.#accountId,
@@ -533,7 +535,7 @@ export class WhatsAppRepository {
     return this.#db
       .query(
         `SELECT sync_type AS syncType,status,explicit,progress,started_at AS startedAt,
-          completed_at AS completedAt,gap_json AS gaps FROM sync_coverage
+          completed_at AS completedAt,updated_at AS updatedAt,gap_json AS gaps FROM sync_coverage
          WHERE account_id=? ORDER BY sync_type`,
       )
       .all(this.#accountId) as Array<Record<string, unknown>>;
